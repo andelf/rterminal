@@ -34,6 +34,6 @@
 - **方案**: 缓存到 `AgentTerminal`，在字体、fallback 或字号变化时更新
 
 ### 6. HTTP 服务安全加固（可选）
-- **现状**: HTTP API 和 Web UI 默认启用，默认绑定 loopback，但没有身份认证
-- **方案**: 评估 `--no-http` 或显式启用开关；非 loopback 绑定增加认证或启动警告
+- **现状**: HTTP API 和 Web UI 默认启用，默认绑定 loopback；启动时必须提供共享 token（`--web-token` 或 `RTERMINAL_WEB_TOKEN`，缺失即退出），所有数据/控制端点与 WebSocket 握手都要求该 token（`X-Rterminal-Token`、`Authorization: Bearer` 或 HttpOnly 会话 cookie），静态 Web 资产公开。非 loopback 绑定会打印 WARNING，但获知 token 者仍可控制终端。
+- **方案**: 评估 `--no-http` 或显式启用开关；非 loopback 绑定考虑额外的来源限制/告警
 - **范围**: `/tabs/:id/input`、WebSocket 输入和 `/debug/replace-line` 必须使用同一安全策略

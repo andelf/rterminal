@@ -120,7 +120,7 @@ Current visible screen content as plain text.
 
 Inline whitespace within a row (e.g., spaces between aligned columns of a table) is preserved verbatim. Only run-of-spaces *at the end* of each row gets trimmed.
 
-**Error:** 404 if the id is unknown.
+**Error:** 404 if the id is unknown. 409 `{"error":"another web client owns this terminal"}` only when the request carries a non-owner `X-Rterminal-Client`; agents and `curl` are never refused.
 
 ### `GET /tabs/:id/scrollback`
 
@@ -134,7 +134,7 @@ Plain text dump of the tab's grid history plus the current viewport.
 **Errors:**
 - 400 if `lines` is non-numeric
 - 404 unknown tab id
-- 409 if the target is a snapshot tab (snapshots have no scrollback)
+- 409 if the target is a snapshot tab (snapshots have no scrollback), or if a non-owner `X-Rterminal-Client` asks while another page owns the terminal
 
 Reading scrollback is **read-only** — it does not move the viewport. The shell user still sees the live tail. Use this when you need to ingest output longer than the visible screen without disturbing the human.
 
@@ -187,7 +187,8 @@ Resize the terminal grid.
 - 400 for malformed JSON or out-of-range dimensions
 - 404 for an unknown tab
 - 409 for a snapshot tab
-- 503 if the PTY cannot be resized
+
+The response is 200 once the grid is adopted; a failure to deliver the new size to the PTY is recorded in the tab's `last_error` field rather than surfacing as a non-200 status.
 
 ## Input
 
@@ -203,6 +204,7 @@ Write raw bytes to the tab's PTY. The request body is forwarded verbatim — `Co
 **Errors:**
 - 404 unknown tab id
 - 409 `{"error":"cannot write to snapshot tab"}` if the target is a snapshot tab
+- 409 `{"error":"web client ownership changed"}` if the request carries `X-Rterminal-Client` but that page is not the live owner (see Browser ownership gate)
 - 503 `{"error":"pty writer unavailable"}` if the PTY writer is gone (shell exited)
 
 The bytes hit the PTY immediately and `injected_events` increments by 1. Newlines in the body do *not* cause line submission unless the body actually contains `\r` (most shells want CR, not LF).
@@ -247,11 +249,25 @@ These are kept for compatibility with the original per-tab debug server. All rou
 | 201 | `POST /tabs` (resource created) |
 | 400 | Invalid selector, bad UTF-8 in keys/note body, unknown key token |
 | 404 | Unknown tab id, or `active` when no tabs exist |
-| 409 | Write attempted on a snapshot tab |
+| 409 | Write attempted on a snapshot tab, or a non-owner `X-Rterminal-Client` touching shared state (see Browser ownership gate) |
 | 503 | PTY writer unavailable (shell exited) |
 | 504 | Command channel closed mid-request (rterminal shutting down) |
 
 All error bodies have shape `{"error": "<message>"}` with `Content-Type: application/json; charset=utf-8`.
+
+## Browser ownership gate
+
+A browser page identifies itself on every request with `X-Rterminal-Client: <id>` (the built-in page attaches it automatically). Requests **without** that header — agents, `curl` — are never gated and behave exactly as documented above.
+
+When a browser page owns the terminal, any *other* page id is refused with **409** `{"error":"another web client owns this terminal"}` on the paths that touch shared state:
+
+- `GET /tabs/:id/screen`, `GET /tabs/:id/screen.ansi`, `GET /tabs/:id/scrollback`
+- `POST /tabs/:id/resize`, `POST /tabs/:id/scroll`
+- `POST /tabs/:id/activate`
+
+`POST /tabs/:id/input` behaves differently: a body carrying `X-Rterminal-Client` for a non-owner is rejected with **409** `{"error":"web client ownership changed"}`.
+
+`GET /web/owner` returns `{"owner": "<id>"}` (or `null` when no owner is live) so a page can determine on bootstrap whether it may drive the terminal without first pulling a screen snapshot.
 
 ## What's NOT in v1
 
@@ -260,5 +276,5 @@ The spec acknowledges these gaps; if you hit one, work around it client-side or 
 - **No rename endpoint** — but the shell can emit `\e]0;new title\a` (OSC 0) which rterminal honours and surfaces via `title`.
 - **No agent-facing streaming / SSE endpoint** — poll `/screen` or `counters.bytes_from_pty`. The built-in browser UI's WebSocket data plane shares this same HTTP port (`GET /ws/tabs/:id`); the old dedicated `--ws-addr` port (default `127.0.0.1:7879`) is deprecated and ignored.
 - **No per-request timeout on the server side** — clients should use `curl --max-time 5` or equivalent to bound their waits.
-- **No auth** — the server binds to loopback by default. Don't use `--api-addr 0.0.0.0:...` on a shared or untrusted network.
+- **Auth required** — every data/control endpoint needs the shared token (see the header at the top). The server binds to loopback by default; `--api-addr 0.0.0.0:...` merely widens the surface for anyone who has the token.
 - **`POST /tabs` takes no parameters** — can't specify `cwd`, `command`, or environment. Workaround: create the tab, then `POST /input` a `cd …` and the command you want to run.

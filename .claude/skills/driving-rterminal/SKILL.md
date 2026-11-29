@@ -317,7 +317,8 @@ The server has **no per-request timeout** today — clients should add their own
 - **`/screen` only shows the visible viewport.** Use `GET /tabs/:id/scrollback` to read history beyond what fits on screen. Up to 10000 rows of history are retained by the underlying terminal — older content is gone.
 - **Resize bounds.** `/resize` accepts 20–300 columns and 5–200 rows. By default only the PTY grid changes; `"sync_window":true` also resizes the native window.
 - **Snapshot tabs are read-only.** Writes return 409. You can identify them via `kind: "snapshot"` in `GET /tabs`.
-- **No agent-facing streaming endpoint.** Implement waits by polling the HTTP API. The built-in browser client has a separate WebSocket data plane for its own live view.
+- **No agent-facing streaming endpoint.** Implement waits by polling the HTTP API. The built-in browser client uses a WebSocket data plane on the same HTTP port (`/ws/tabs/:id`), not a separate one.
+- **Browser ownership gate does not apply to agents.** Requests without `X-Rterminal-Client` are never refused with 409, so `curl`/scripts always see the documented behaviour even while a browser page owns the terminal.
 - **`active` is mutable.** Between calls the user may have switched tabs in the GUI. If you need a stable target, pin to a numeric id from the start.
 
 ## When NOT to use this skill

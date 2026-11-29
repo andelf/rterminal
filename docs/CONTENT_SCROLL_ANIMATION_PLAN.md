@@ -1,5 +1,11 @@
 # Content Scroll Animation Plan
 
+> **Status (2026-11-29): not implemented.** This is a design/plan document only.
+> The codebase currently paints entire scrollback dumps at the terminal viewport
+> with no pixel offset; there is no `ContentScrollAnimation` state, no
+> `content_y_offset`, and no row-shift detection. Treat the code below as a
+> proposal, not as a description of current behaviour.
+
 ## Goal
 
 Add optional pixel-level movement for terminal content when visible rows move up or down. The animation should make line insertion and scrollback movement feel continuous while keeping terminal state, cursor logic, selection, IME, and copy behavior row-based.
