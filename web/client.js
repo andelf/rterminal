@@ -167,7 +167,7 @@ function applyPadding(tab) {
 function fitTab(tab, forceSync = false, allowKeyboardSync = false) {
   // A blocked page is not the owner: it must never push a grid or a native
   // window resize. Its own viewport size is irrelevant to the PTY.
-  if (state.clientBlocked) return;
+  if (state.clientBlocked) return Promise.resolve();
   // The web grid is ALWAYS the native PTY grid. The screen.ansi repaint is
   // rendered for exactly dto.cols x dto.rows, so mirroring that grid 1:1 keeps
   // the cursor and every cell aligned. Letting the browser pick its own grid
@@ -211,7 +211,10 @@ function fitTab(tab, forceSync = false, allowKeyboardSync = false) {
         Number.isFinite(wantCols) && Number.isFinite(wantRows) &&
         (forceSync || wantCols !== cols || wantRows !== rows)
       ) {
-        api(`/tabs/${tab.id}/resize`, {
+        // Returning the request lets an explicit Sync size click wait for the
+        // grid to actually change before repainting; fire-and-forget callers
+        // ignore the promise.
+        const pushed = api(`/tabs/${tab.id}/resize`, {
           method: "POST",
           body: JSON.stringify({
             cols: wantCols,
@@ -219,10 +222,13 @@ function fitTab(tab, forceSync = false, allowKeyboardSync = false) {
             sync_window: true
           })
         }).catch(report);
+        applyPadding(tab);
+        return pushed;
       }
     }
   }
   applyPadding(tab);
+  return Promise.resolve();
 }
 
 function stopPolling(tab) {
@@ -999,8 +1005,9 @@ syncSizeButton.addEventListener("click", () => {
   applySizeModeUi();
   // This explicit action intentionally supports capturing the reduced height
   // while the keyboard is open. Later viewport changes only adjust padding.
-  fitTab(tab, true, true);
-  applyPadding(tab);
+  // A TUI redraws for its new grid only if it sees the resize first, so wait
+  // for the PTY resize to land before pulling the full snapshot.
+  Promise.resolve(fitTab(tab, true, true)).then(() => fetchSnapshot(tab));
 });
 
 // Web terminal font size. The PTY grid stays the server's; the font only

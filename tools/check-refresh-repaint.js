@@ -39,7 +39,18 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/plain" });
     return res.end(`0${screenText}`);
   }
-  if (/^\/tabs\/1\/(input|activate|resize)$/.test(url.pathname)) return json({});
+  if (/^\/tabs\/1\/(activate)$/.test(url.pathname)) return json({});
+  if (url.pathname === "/tabs/1/resize") {
+    // A slow resize proves Sync size waits for the grid change before asking
+    // for a snapshot; the snapshot token flips only once the resize lands.
+    setTimeout(() => {
+      screenText = "AFTER_RESIZE";
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end("{}");
+    }, 300);
+    return;
+  }
+  if (/^\/tabs\/1\/(input)$/.test(url.pathname)) return json({});
   if (url.pathname === "/web/" || url.pathname === "/web/index.html") {
     const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -147,9 +158,24 @@ async function main() {
   console.log(bystanderSafe ? "PASS: bystander page is not repainted"
     : `FAIL: bystander repainted (writes: ${blockedWrites})`);
 
+  // Back to owner for the Sync size scenario: switch to Browser size, then
+  // Sync size must wait for the resize to land before pulling the snapshot.
+  blocked = false;
+  screenText = "BEFORE_RESIZE";
+  await tap("#size-mode");
+  const syncVisible = await evaluate(`!document.getElementById("sync-size").hidden`);
+  if (!syncVisible) throw new Error("sync-size button did not appear in browser mode");
+  await evaluate(`window.__writes = []`);
+  await tap("#sync-size");
+  await sleep(700);
+  const syncWrites = await evaluate(`window.__writes.join("|")`);
+  const synced = syncWrites.includes("AFTER_RESIZE") && !syncWrites.includes("BEFORE_RESIZE");
+  console.log(synced ? "PASS: Sync size repaints after the resize lands"
+    : `FAIL: Sync size snapshot order wrong (writes: ${syncWrites})`);
+
   chrome.kill("SIGKILL");
   server.close();
   ws.close();
-  if (!repainted || !bystanderSafe) process.exitCode = 1;
+  if (!repainted || !bystanderSafe || !synced) process.exitCode = 1;
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
