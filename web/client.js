@@ -376,8 +376,7 @@ function flushPendingPaint(tab) {
   if (pending) paintSnapshot(tab, pending.alt, pending.ansi);
 }
 
-async function poll(tab) {
-  syncConnection();
+async function fetchSnapshot(tab) {
   if (state.clientBlocked || state.active !== tab.id) return;
   try {
     const raw = await api(`/tabs/${tab.id}/screen.ansi`);
@@ -394,10 +393,12 @@ async function poll(tab) {
     }
   } catch (error) {
     report(error);
-    // 409 means another page owns the terminal. Stop the 100 ms loop instead
-    // of hammering the server and repainting refused requests.
-    if (state.clientBlocked) return;
   }
+}
+
+async function poll(tab) {
+  syncConnection();
+  await fetchSnapshot(tab);
   if (state.clientBlocked || state.active !== tab.id) return;
   if (!tab.socket && tab.reconnectTimer === null) {
     tab.timer = setTimeout(() => poll(tab), 100);
@@ -961,7 +962,14 @@ function createTabViaApi() {
 document.getElementById("new-tab").addEventListener("click", createTabViaApi);
 document.getElementById("empty-new-tab").addEventListener("click", createTabViaApi);
 
-document.getElementById("refresh").addEventListener("click", () => refresh());
+document.getElementById("refresh").addEventListener("click", () => {
+  // Lost WS increments can leave the view incomplete. Re-sync the tab list,
+  // then force one full ANSI snapshot of whatever tab is active now.
+  Promise.resolve(refresh()).then(() => {
+    const tab = currentTab();
+    if (tab) fetchSnapshot(tab);
+  });
+});
 
 toolbarToggle.addEventListener("click", () => setToolbar(!state.showToolbar));
 
