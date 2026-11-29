@@ -145,8 +145,9 @@ toolbarToggle.setAttribute("aria-pressed", String(state.showToolbar));
 // action, never an editor. A button that takes focus swallows the hardware
 // keyboard's next keystrokes and dismisses the OS keyboard, so the terminal
 // looks dead until it is tapped again. Cancelling pointerdown suppresses the
-// focus change; native click and keyboard activation keep working, and dialogs
-// are exempt because their fields and close button are meant to hold focus.
+// focus change; native click and keyboard activation keep working. Dialogs are
+// exempt from the pointer gate, and Help no longer moves focus to its close
+// button; only the unlock field needs to hold focus while a dialog is open.
 // iOS/Chrome can drop the compatibility click after a cancelled pointerdown,
 // so a touch tap is completed explicitly on pointerup; the trusted click that
 // may still follow is swallowed to keep it to a single activation.
@@ -224,7 +225,8 @@ helpButton.addEventListener("click", () => {
   const active = document.activeElement;
   helpReturnFocus = active instanceof HTMLElement ? active : null;
   helpOverlay.hidden = false;
-  helpCloseButton.focus({ preventScroll: true });
+  // Keep the editor focused. A button that takes focus here swallows the next
+  // hardware keystroke; Escape closes the overlay from any focused element.
 });
 helpCloseButton.addEventListener("click", closeHelp);
 helpOverlay.addEventListener("click", (event) => {

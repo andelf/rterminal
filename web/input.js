@@ -10,6 +10,13 @@ function currentTab() {
 // submit (iOS does), so handle the gesture explicitly on both keydown and
 // beforeinput. Empty submission is the documented shortcut for terminal Enter.
 stagedInput.addEventListener("keydown", (event) => {
+  // Every other control is an action, not an editor: Tab must not move focus
+  // to the submit button or the header buttons, or the next keystroke would
+  // activate that control instead of staging text for the terminal.
+  if (event.key === "Tab") {
+    event.preventDefault();
+    return;
+  }
   if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   stagedInputForm.requestSubmit();

@@ -1,3 +1,8 @@
+// Safari can blur xterm's helper textarea when a button's pointerdown is
+// cancelled. The tab and new-tab click handlers record the intended editor in
+// the gesture itself, so a hand-off after an async request still finds it.
+let terminalEditorFocused = false;
+
 function makeTerm(cols, rows) {
   return new Terminal({
     cols,
@@ -414,6 +419,12 @@ function activate(id, fromUser) {
   // A key held while switching tabs must not keep deleting in the new tab.
   stopAllRepeats();
   const previous = currentTab();
+  // Hiding the old pane blurs its helper textarea, so without an explicit
+  // hand-off the next keystroke has no editor and nothing reaches the PTY until
+  // the user taps the terminal again. Remembered focus also covers Safari,
+  // where pressing a button blurs the field before the async tab change lands.
+  // A focused quick input keeps its focus.
+  const terminalFocused = terminalEditorFocused && document.activeElement !== stagedInput;
   if (previous) {
     stopPolling(previous);
     // Release screen-keyboard modifiers while currentTab() still points at
@@ -445,6 +456,10 @@ function activate(id, fromUser) {
     applyPadding(next);
     if (next.followCursor) scrollToCursor(next);
     startStream(next);
+    if (terminalFocused) {
+      const field = textareaEl(next);
+      if (field) field.focus({ preventScroll: true });
+    }
   }
   // An open scrollback dump belongs to the tab it was taken from; follow the
   // newly active tab (or close when there is none).
@@ -528,6 +543,8 @@ function createTab(dto) {
         .then(refresh)
         .catch(report);
     } else {
+      // Decide in the click gesture, before Safari can blur the old field.
+      terminalEditorFocused = document.activeElement !== stagedInput;
       activate(id, true);
     }
   });
@@ -931,6 +948,11 @@ function createTabViaApi() {
     statusEl.textContent = "This terminal is controlled by another client";
     return;
   }
+  // Clicking + asks for a new terminal to type in. Record that intent in the
+  // gesture itself: Safari may blur the old field, and the new pane appears
+  // only after the request returns.
+  if (document.activeElement === stagedInput) stagedInput.blur();
+  terminalEditorFocused = true;
   api("/tabs", { method: "POST" })
     .then(refresh)
     .catch(report);
