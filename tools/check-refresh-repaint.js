@@ -41,8 +41,9 @@ const server = http.createServer((req, res) => {
   }
   if (/^\/tabs\/1\/(activate)$/.test(url.pathname)) return json({});
   if (url.pathname === "/tabs/1/resize") {
-    // A slow resize proves Sync size waits for the grid change before asking
-    // for a snapshot; the snapshot token flips only once the resize lands.
+    // A slow resize proves size changes wait for the grid change before
+    // asking for a snapshot; the snapshot token flips only once the resize
+    // lands.
     setTimeout(() => {
       screenText = "AFTER_RESIZE";
       res.writeHead(200, { "content-type": "application/json" });
@@ -173,9 +174,30 @@ async function main() {
   console.log(synced ? "PASS: Sync size repaints after the resize lands"
     : `FAIL: Sync size snapshot order wrong (writes: ${syncWrites})`);
 
+  // A font change in browser mode may change the grid; the repaint must also
+  // wait for that resize. PC size mode never resizes, so no repaint at all.
+  screenText = "BEFORE_FONT";
+  await tap("#size-mode");
+  await evaluate(`window.__writes = []`);
+  await tap("#font-larger");
+  await sleep(700);
+  const fontPcWrites = await evaluate(`window.__writes.join("|")`);
+  const pcQuiet = !fontPcWrites.includes("AFTER_RESIZE") && !fontPcWrites.includes("BEFORE_FONT");
+  console.log(pcQuiet ? "PASS: PC-size font change does not repaint"
+    : `FAIL: PC-size font change repainted (writes: ${fontPcWrites})`);
+
+  await tap("#size-mode");
+  await evaluate(`window.__writes = []`);
+  await tap("#font-larger");
+  await sleep(700);
+  const fontBrowserWrites = await evaluate(`window.__writes.join("|")`);
+  const fontSynced = fontBrowserWrites.includes("AFTER_RESIZE") && !fontBrowserWrites.includes("BEFORE_FONT");
+  console.log(fontSynced ? "PASS: browser-size font change repaints after resize"
+    : `FAIL: font change snapshot order wrong (writes: ${fontBrowserWrites})`);
+
   chrome.kill("SIGKILL");
   server.close();
   ws.close();
-  if (!repainted || !bystanderSafe || !synced) process.exitCode = 1;
+  if (!repainted || !bystanderSafe || !synced || !pcQuiet || !fontSynced) process.exitCode = 1;
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

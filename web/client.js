@@ -1047,7 +1047,12 @@ function applyFontSize(size) {
   const tab = currentTab();
   if (tab) {
     applyFontToTab(tab);
-    fitTab(tab);
+    // In browser mode a new cell size can change the PTY grid. A TUI redraws
+    // for its new grid only if it sees the resize first, so repaint once the
+    // resize lands. PC size never resizes; fitTab resolves undefined then.
+    Promise.resolve(fitTab(tab)).then((pushed) => {
+      if (pushed) fetchSnapshot(tab);
+    });
     applyPadding(tab);
   }
   syncFontSizeUi();
