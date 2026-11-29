@@ -13,6 +13,11 @@ function makeTerm(cols, rows) {
     cursorBlink: false,
     scrollback: 2000,
     allowProposedApi: false,
+    // macOS Option must act as Meta/Alt, not third-level shift: Alt+D is the
+    // ESC-prefixed chord terminals expect, never the variant character (∂)
+    // the OS layout would type. Without this xterm treats Alt+printable as a
+    // dead-key composition and forwards å ß ∂ to the PTY.
+    macOptionIsMeta: true,
     theme: {
       background: "#0f1115",
       foreground: "#d7dae0",

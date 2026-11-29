@@ -63,23 +63,17 @@ fn encode_special_keystroke(keystroke: &gpui::Keystroke) -> Option<Vec<u8>> {
         return Some(bytes);
     }
 
-    // Alt-modified printable keys are sent as ESC + key bytes.
+    // Alt-modified printable keys are sent as ESC + key bytes. The base key
+    // comes first: on macOS Option rewrites key_char into the variant
+    // character (Option+D → "∂", Option+S → "ß"), and sending that would
+    // type the variant instead of the Meta chord the terminal expects.
     if modifiers.alt && !modifiers.control {
-        if let Some(key_char) = keystroke
-            .key_char
-            .as_ref()
-            .filter(|value| !value.is_empty() && !value.chars().any(char::is_control))
-        {
-            let mut bytes = vec![0x1b];
-            bytes.extend_from_slice(key_char.as_bytes());
-            return Some(bytes);
-        }
-
         if key.chars().count() == 1 {
             let mut bytes = vec![0x1b];
             bytes.extend_from_slice(key.as_bytes());
             return Some(bytes);
         }
+        return None;
     }
 
     None
@@ -286,5 +280,29 @@ mod tests {
     fn encodes_alt_printable_with_escape_prefix() {
         let ks = gpui::Keystroke::parse("alt-x").expect("parse alt-x");
         assert_eq!(encode_keystroke(&ks), Some(vec![0x1b, b'x']));
+    }
+
+    #[test]
+    fn encodes_alt_mac_variant_char_as_escape_and_base_key() {
+        // macOS Option+D arrives as key="d" with key_char="∂". The terminal
+        // must send ESC + the base key, never the variant character.
+        let ks = gpui::Keystroke {
+            modifiers: gpui::Modifiers::alt(),
+            key: "d".to_string(),
+            key_char: Some("∂".to_string()),
+        };
+        assert_eq!(encode_keystroke(&ks), Some(vec![0x1b, b'd']));
+    }
+
+    #[test]
+    fn encodes_alt_special_key_ignores_variant_key_char() {
+        // Option+Backspace must stay ESC + DEL even when macOS reports the
+        // variant character in key_char.
+        let ks = gpui::Keystroke {
+            modifiers: gpui::Modifiers::alt(),
+            key: "backspace".to_string(),
+            key_char: Some("⌫".to_string()),
+        };
+        assert_eq!(encode_keystroke(&ks), Some(vec![0x1b, 0x7f]));
     }
 }

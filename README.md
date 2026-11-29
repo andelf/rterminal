@@ -123,7 +123,7 @@ This is **not** intended to be a general-purpose terminal replacement. It is an 
 - Configurable font family and fallback fonts
 - Font zoom with `Cmd+` / `Cmd-`
 - Configurable double-width character overrides
-- Option key behavior: Meta/Alt (default) or native macOS character input (`--no-option-as-meta`)
+- Option key behavior: Meta/Alt (default) or native macOS character input (`--no-option-as-meta`); macOS Alt+key sends ESC + the base key even when the OS layout reports a variant character (Option+D → `ESC d`, never `∂`). The web client does the same via xterm's `macOptionIsMeta`.
 
 ### HTTP Control API
 A single global HTTP server (default `127.0.0.1:7878`, override with `--api-addr`) lets external agents drive any tab. Stable numeric tab ids, plus the alias `active` for the currently-focused tab. Startup requires a shared token supplied with `--web-token <TOKEN>` or `RTERMINAL_WEB_TOKEN`. The browser has an unlock overlay that exchanges it for an HttpOnly session cookie; API clients may send `X-Rterminal-Token: <TOKEN>` or `Authorization: Bearer <TOKEN>`. Static web assets remain public; every data/control endpoint and the WebSocket handshake require authentication.
