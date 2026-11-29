@@ -1,0 +1,147 @@
+// Regression probe: Escape must close the web scrollback overlay, like the
+// close button does. Drives the real page in headless Chrome with a stubbed
+// HTTP API.
+//
+//   node tools/check-scrollback-escape.js
+// Requires Chrome; override with RTERMINAL_CHROME.
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { spawn } = require("child_process");
+
+const WEB = path.join(__dirname, "..", "web");
+const CHROME = process.env.RTERMINAL_CHROME ||
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const HTTP_PORT = 8901;
+const CDP_PORT = 9456;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  const json = (body, status = 200) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (url.pathname === "/web/config") return json({});
+  if (url.pathname === "/web/client" || url.pathname === "/web/debug") return json({});
+  if (url.pathname === "/web/owner") return json({ owner: null });
+  if (url.pathname === "/tabs") return json({ active: 1, tabs: [{ id: 1, cols: 80, rows: 24, title: "one" }] });
+  if (url.pathname === "/tabs/1/screen.ansi") {
+    res.writeHead(200, { "content-type": "text/plain" });
+    return res.end("0");
+  }
+  if (url.pathname === "/tabs/1/scrollback") {
+    res.writeHead(200, { "content-type": "text/plain" });
+    return res.end("line one\nline two\n");
+  }
+  if (/^\/tabs\/1\/(input|activate|resize)$/.test(url.pathname)) return json({});
+  if (url.pathname === "/web/" || url.pathname === "/web/index.html") {
+    const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(html);
+  }
+  if (url.pathname.startsWith("/web/")) {
+    const file = path.join(WEB, url.pathname.slice("/web/".length));
+    if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+      const type = file.endsWith(".js") ? "text/javascript"
+        : file.endsWith(".css") ? "text/css" : "application/octet-stream";
+      res.writeHead(200, { "content-type": type });
+      return res.end(fs.readFileSync(file));
+    }
+  }
+  res.writeHead(404);
+  res.end("not found");
+});
+
+async function main() {
+  await new Promise((r) => server.listen(HTTP_PORT, "127.0.0.1", r));
+  const chrome = spawn(CHROME, [
+    "--headless=new", `--remote-debugging-port=${CDP_PORT}`,
+    "--user-data-dir=/tmp/rterm-scrollback-escape-profile",
+    "--no-first-run", "--no-default-browser-check", "--disable-gpu",
+    "about:blank"
+  ], { stdio: "ignore" });
+
+  let ws;
+  let nextId = 0;
+  const pending = new Map();
+  for (let i = 0; i < 100 && !ws; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
+      const page = list.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+      if (page) {
+        ws = new WebSocket(page.webSocketDebuggerUrl);
+        await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+      }
+    } catch {}
+    if (!ws) await sleep(100);
+  }
+  if (!ws) throw new Error("headless Chrome CDP unavailable");
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+  };
+  const send = (method, params = {}) => new Promise((resolve) => {
+    const id = ++nextId;
+    pending.set(id, resolve);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expression) => {
+    const result = await send("Runtime.evaluate", {
+      expression, returnByValue: true, awaitPromise: true
+    });
+    if (result.result.exceptionDetails) throw new Error(JSON.stringify(result.result.exceptionDetails));
+    return result.result.result.value;
+  };
+  const pressKey = async (key, code, vk) => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await send("Input.dispatchKeyEvent", {
+        type, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk
+      });
+    }
+    await sleep(150);
+  };
+  const tap = async (selector) => {
+    const box = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!box) throw new Error(`missing ${selector}`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
+    }
+    await sleep(400);
+  };
+
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Page.navigate", { url: `http://127.0.0.1:${HTTP_PORT}/web/` });
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate(`!!document.querySelector(".xterm-helper-textarea")`) === true) break;
+    await sleep(100);
+  }
+  await evaluate(`document.getElementById("auth-overlay").hidden = true`);
+
+  const open = () => evaluate(`!document.getElementById("scrollback-view").hidden`);
+  await tap("#scrollback");
+  if (!(await open())) throw new Error("scrollback overlay did not open");
+  await pressKey("Escape", "Escape", 27);
+  const closedByEscape = !(await open());
+  console.log(closedByEscape ? "PASS: Escape closes the scrollback overlay"
+    : "FAIL: Escape did not close the scrollback overlay");
+
+  // The close button must keep working after the Escape branch was added.
+  await tap("#scrollback");
+  await tap("#scrollback-close");
+  const closedByButton = !(await open());
+  console.log(closedByButton ? "PASS: close button still works"
+    : "FAIL: close button broke");
+
+  chrome.kill("SIGKILL");
+  server.close();
+  ws.close();
+  if (!closedByEscape || !closedByButton) process.exitCode = 1;
+}
+main().catch((error) => { console.error(error); process.exitCode = 1; });

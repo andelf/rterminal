@@ -1128,6 +1128,15 @@ function syncScrollback() {
 
 document.getElementById("scrollback-close").addEventListener("click", closeScrollback);
 
+// Escape is a second way out of the history dump. Help's own Escape handler
+// stays separate: core.js owns that overlay, this one belongs to scrollback.
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !scrollbackView.hidden) {
+    event.preventDefault();
+    closeScrollback();
+  }
+});
+
 document.getElementById("scrollback").addEventListener("click", () => {
   if (!scrollbackView.hidden) {
     closeScrollback();
