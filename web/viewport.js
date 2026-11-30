@@ -148,8 +148,20 @@ function syncViewportHeight() {
     // iPad Chrome scrolls the root element to reveal a focused bottom input.
     // Once the keyboard is gone, end that focus-driven pan and restore the
     // root immediately and again after the viewport transition settles.
+    //
+    // Never blur the terminal's hidden textarea here. Blurring it tears down
+    // the Android IME connection (and xterm clears the field), so a momentary
+    // "keyboard closed" sample during the soft keyboard's open animation would
+    // dismiss focus and the keyboard would not come back without another tap.
+    // The root pan this blur fixes belongs to the focused bottom quick input.
     const active = document.activeElement;
-    if (active && typeof active.blur === "function") active.blur();
+    if (
+      active &&
+      typeof active.blur === "function" &&
+      !(typeof active.closest === "function" && active.closest(".xterm"))
+    ) {
+      active.blur();
+    }
     pinDocument();
     requestAnimationFrame(pinDocument);
     // Keyboard closed: wait for the layout to settle before allowing another
