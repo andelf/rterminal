@@ -843,7 +843,20 @@ function createTab(dto) {
       endUtterance(tab);
       return;
     }
-    if (keyDriven(tab) || tab.beforeInputIsKey) {
+    const fromKey = keyDriven(tab);
+    if (fromKey || tab.beforeInputIsKey) {
+      // A keydown marker is the authoritative signal for a keyboard key. A
+      // printable onData without one is an IME edit — dictation and voice input
+      // commit interim text as a plain insertText, sometimes one character at a
+      // time, and later rewrite the same field with the settled sentence. Treat
+      // it as part of the current utterance and let the reconciler project the
+      // document; closing the utterance here would discard the mirror and make
+      // the rewrite resend text the PTY already has.
+      if (!fromKey) {
+        tab.beforeInputIsKey = false;
+        syncField(tab);
+        return;
+      }
       // Android Chrome can fire `input` (and therefore the reconcile route)
       // before the late `keydown` that makes this onData key-driven. In that
       // case the character has already reached the PTY through reconcile, so
