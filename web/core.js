@@ -162,10 +162,28 @@ function focusKeptControl(target) {
   return control;
 }
 
+// The top bar, key toolbar, on-screen keyboard and status bar are mostly empty
+// space between their controls. A pointerdown there moves focus to BODY and
+// dismisses the OS keyboard even though the user only tapped a gap, so the
+// terminal looks dead until it is tapped again. Keep the current focus for
+// those blanks; real editors, dialogs and the scrollback text stay untouched.
+function focusKeptChrome(target) {
+  if (!(target instanceof Element)) return null;
+  if (target.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")) {
+    return null;
+  }
+  return target.closest(".topbar, .statusbar, .key-toolbar, .screen-keyboard");
+}
+
 document.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
   const control = focusKeptControl(event.target);
-  if (!control) return;
+  if (!control) {
+    // Empty chrome space: cancel only the default focus change. Click and
+    // pointerdown listeners (outside-click menu closing) still run.
+    if (focusKeptChrome(event.target)) event.preventDefault();
+    return;
+  }
   const touch = event.pointerType === "touch";
   focusKeptPresses.set(event.pointerId, {
     control,

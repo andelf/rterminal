@@ -139,6 +139,14 @@ async function main() {
     }
     await sleep(200);
   };
+  const tapAt = async (x, y) => {
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await send("Input.dispatchMouseEvent", {
+        type, x, y, button: "left", clickCount: 1
+      });
+    }
+    await sleep(200);
+  };
   const pressKey = async (key, code, vk) => {
     for (const type of ["keyDown", "keyUp"]) {
       await send("Input.dispatchKeyEvent", {
@@ -191,6 +199,49 @@ async function main() {
   console.log(helpOk ? "PASS: Help leaves focus in the quick input"
     : "FAIL: Help moved focus to a button");
 
+  // Empty space between controls is not an editor either: tapping it must not
+  // move focus to BODY and dismiss the OS keyboard.
+  await pressKey("Escape", "Escape", 27);
+  const stripSpot = await evaluate(`(() => {
+    const strip = document.getElementById("tabs");
+    const r = strip.getBoundingClientRect();
+    for (let f = 0.9; f >= 0.5; f -= 0.05) {
+      const x = r.left + r.width * f;
+      const y = r.top + r.height / 2;
+      const el = document.elementFromPoint(x, y);
+      if (el && !el.closest("button, .tab, input, textarea")) {
+        return { x, y, hit: el.id || String(el.className) || el.tagName };
+      }
+    }
+    return null;
+  })()`);
+  if (!stripSpot) throw new Error("no empty tabstrip spot");
+  await evaluate(`document.querySelector(".pane:not([hidden]) .xterm-helper-textarea").focus()`);
+  const beforeTopBlank = await active();
+  await tapAt(stripSpot.x, stripSpot.y);
+  const afterTopBlank = await active();
+  const topBlankOk = beforeTopBlank.startsWith("TEXTAREA") && afterTopBlank === beforeTopBlank;
+  console.log(`top blank (${stripSpot.hit}): ${beforeTopBlank} -> ${afterTopBlank}`);
+  console.log(topBlankOk ? "PASS: empty top bar keeps terminal focus"
+    : "FAIL: empty top bar moved terminal focus");
+
+  await evaluate(`document.querySelector(".pane:not([hidden]) .xterm-helper-textarea").focus()`);
+  const beforeBottomBlank = await active();
+  await tap("#status");
+  const afterBottomBlank = await active();
+  const bottomBlankOk = beforeBottomBlank.startsWith("TEXTAREA") && afterBottomBlank === beforeBottomBlank;
+  console.log(`bottom blank: ${beforeBottomBlank} -> ${afterBottomBlank}`);
+  console.log(bottomBlankOk ? "PASS: empty status bar keeps terminal focus"
+    : "FAIL: empty status bar moved terminal focus");
+
+  await evaluate(`document.getElementById("staged-input").focus()`);
+  await tap("#status");
+  const afterBottomInput = await active();
+  const bottomInputOk = afterBottomInput === "INPUT#staged-input@2";
+  console.log(`bottom blank with quick input: ${afterBottomInput}`);
+  console.log(bottomInputOk ? "PASS: empty status bar keeps quick-input focus"
+    : "FAIL: empty status bar moved quick-input focus");
+
   // Creating a tab must leave the new terminal ready for typing without a tap.
   await pressKey("Escape", "Escape", 27);
   await evaluate(`document.querySelector(".pane:not([hidden]) .xterm-helper-textarea").focus()`);
@@ -212,7 +263,9 @@ async function main() {
   chrome.kill("SIGKILL");
   server.close();
   ws.close();
-  if (!ok || !tabOk || !helpOk || !newOk) process.exitCode = 1;
+  if (!ok || !tabOk || !helpOk || !topBlankOk || !bottomBlankOk || !bottomInputOk || !newOk) {
+    process.exitCode = 1;
+  }
 }
 main().catch((error) => {
   console.error(error);
