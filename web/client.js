@@ -588,9 +588,13 @@ function createTab(dto) {
     lastInputType: "",
     lastInputIsComposing: false,
     lastKeyDownAt: 0,
-    beforeInputIsKey: false,
-    handledBeforeInputKey: false,
-    handledBeforeInputText: "",
+    // Identity of the physical key currently being delivered. A keydown may
+    // reach us through more than one xterm channel (its keydown handler, the
+    // input event the browser queues for the same key), but those emissions
+    // belong to one event and must transmit once. A new keydown — even of the
+    // same character — is a new event and must transmit again.
+    keydownSeq: 0,
+    keySentSeq: 0,
     lastPasteAt: 0,
     lastCompositionEndAt: 0,
     // Utterance synchronisation state (see reconcileTo).
@@ -638,18 +642,10 @@ function createTab(dto) {
       // impossible to send twice, and a commit xterm dropped is still sent.
       syncField(tab);
     }, true);
-    // Capture phase runs before xterm's own beforeinput handler, which is
-    // what emits onData. Android delivers `input`/beforeinput before the late
-    // `keydown`, so keydown timing cannot classify the keystroke; the
-    // beforeinput metadata can.
-    textarea.addEventListener("beforeinput", (event) => {
-      tab.handledBeforeInputKey = false;
-      tab.beforeInputIsKey =
-        (event.inputType === "insertText" || event.inputType === "insertCompositionText") &&
-        typeof event.data === "string" &&
-        event.data.length === 1 &&
-        !event.isComposing;
-    }, true);
+    // beforeinput carries the authoritative inputType/isComposing for the edit
+    // that is about to be applied to the textarea. Keep it for gating pre-edit
+    // composition text; classification of keyboard keys does not use it — a
+    // keydown is the event that identifies a key.
     textarea.addEventListener("beforeinput", (event) => {
       tab.lastInputType = event.inputType || "";
       tab.lastInputIsComposing = !!event.isComposing;
@@ -706,8 +702,10 @@ function createTab(dto) {
 
   // Capture on the pane, so the marker exists before ANY textarea listener —
   // including xterm's own keydown handler, which forwards some keys into onData
-  // synchronously.
+  // synchronously. Each keydown is a distinct physical event: give it an
+  // identity so repeated characters are never confused with replays.
   wrapper.addEventListener("keydown", () => {
+    tab.keydownSeq += 1;
     tab.lastKeyDownAt = Date.now();
   }, true);
   wrapper.addEventListener("paste", () => {
@@ -802,13 +800,6 @@ function createTab(dto) {
   }
   term.onData((data) => {
     const text = textOf(data);
-    // Android may invoke onData twice for one keystroke (before, then after
-    // the late keydown). The first pass already handled it; drop the replay.
-    if (tab.handledBeforeInputKey && text === tab.handledBeforeInputText) {
-      tab.handledBeforeInputKey = false;
-      dbg("dedupe-late", tab, { text: clip(text) });
-      return;
-    }
     // Snapshot the decision inputs at the moment xterm handed us the bytes.
     dbg("ondata", tab, {
       text: clip(text),
@@ -844,19 +835,7 @@ function createTab(dto) {
       return;
     }
     const fromKey = keyDriven(tab);
-    if (fromKey || tab.beforeInputIsKey) {
-      // A keydown marker is the authoritative signal for a keyboard key. A
-      // printable onData without one is an IME edit — dictation and voice input
-      // commit interim text as a plain insertText, sometimes one character at a
-      // time, and later rewrite the same field with the settled sentence. Treat
-      // it as part of the current utterance and let the reconciler project the
-      // document; closing the utterance here would discard the mirror and make
-      // the rewrite resend text the PTY already has.
-      if (!fromKey) {
-        tab.beforeInputIsKey = false;
-        syncField(tab);
-        return;
-      }
+    if (fromKey) {
       // Android Chrome can fire `input` (and therefore the reconcile route)
       // before the late `keydown` that makes this onData key-driven. In that
       // case the character has already reached the PTY through reconcile, so
@@ -870,19 +849,25 @@ function createTab(dto) {
         endUtterance(tab);
         return;
       }
+      // One physical keydown may reach onData more than once: xterm forwards
+      // it from its keydown handler and again from the input event the browser
+      // queues for that same key. `keySentSeq` names the keydown that already
+      // transmitted this text. A later keydown increments the sequence, so a
+      // genuinely repeated character (cd .., --) is sent again even though the
+      // text is identical.
+      if (tab.keySentSeq === tab.keydownSeq && tab.keySentText === text) {
+        dbg("dedupe-key-replay", tab, { text: clip(text), seq: tab.keydownSeq });
+        return;
+      }
       // xterm encoded this key correctly, so `data` IS the transmission. The
       // field merely mirrors it (and WebKit may have inserted a copy anyway);
       // clearing it keeps an accumulating field from replaying old characters.
-      if (tab.beforeInputIsKey) {
-        tab.handledBeforeInputKey = true;
-        tab.handledBeforeInputText = text;
-      }
-      tab.beforeInputIsKey = false;
       sendInput(tab, encodeTyped(text), "key");
       // The browser has usually queued its own DOM insertion for this same key,
       // so an input event is still coming. Remember which text was sent, so that
       // event can be recognised as a duplicate instead of being sent twice (the
       // space key used to arrive as two spaces for exactly this reason).
+      tab.keySentSeq = tab.keydownSeq;
       tab.keySentAt = Date.now();
       tab.keySentText = text;
       endUtterance(tab);

@@ -181,19 +181,51 @@ async function main() {
   await sleep(300);
   const keys = INPUTS.slice(beforeKeys).join("");
 
+  // A repeated printable key right after a key whose beforeinput lands late
+  // (Safari emits it after onData) must not be mistaken for a replay.
+  const beforeCd = INPUTS.length;
+  for (const [key, code, vk] of [
+    ["c", "KeyC", 67], ["d", "KeyD", 68], [" ", "Space", 32],
+    [".", "Period", 190], [".", "Period", 190]
+  ]) {
+    await typeKey(key, code, vk);
+  }
+  await sleep(300);
+  const cd = INPUTS.slice(beforeCd).join("");
+
+  // Same shape for a doubled dash: a keyword, a space, then the same
+  // punctuation key twice.
+  const beforeDash = INPUTS.length;
+  for (const [key, code, vk] of [
+    ["e", "KeyE", 69], ["c", "KeyC", 67], ["h", "KeyH", 72], ["o", "KeyO", 79],
+    [" ", "Space", 32], ["-", "Minus", 189], ["-", "Minus", 189]
+  ]) {
+    await typeKey(key, code, vk);
+  }
+  await sleep(300);
+  const dash = INPUTS.slice(beforeDash).join("");
+
   const voiceOk = joined === "你好世界吗！";
   const keysOk = keys === "aab";
+  const cdOk = cd === "cd ..";
+  const dashOk = dash === "echo --";
   console.log(`voice PTY input: ${JSON.stringify(joined)}`);
   console.log(voiceOk ? "PASS: chunked voice input is not duplicated"
     : "FAIL: chunked voice input duplicated text");
   console.log(`typed PTY input: ${JSON.stringify(keys)}`);
   console.log(keysOk ? "PASS: normal keys still arrive individually"
     : "FAIL: normal key input was altered");
+  console.log(`repeated-key PTY input: ${JSON.stringify(cd)}`);
+  console.log(cdOk ? "PASS: repeated key is not deduped as a replay"
+    : "FAIL: repeated key was dropped");
+  console.log(`repeated-dash PTY input: ${JSON.stringify(dash)}`);
+  console.log(dashOk ? "PASS: doubled dash is not deduped as a replay"
+    : "FAIL: doubled dash was dropped");
 
   chrome.kill("SIGKILL");
   server.close();
   ws.close();
-  if (!voiceOk || !keysOk) process.exitCode = 1;
+  if (!voiceOk || !keysOk || !cdOk || !dashOk) process.exitCode = 1;
 }
 main().catch((error) => {
   console.error(error);
