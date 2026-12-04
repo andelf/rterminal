@@ -8,8 +8,8 @@ alacritty_terminal = { git = "https://github.com/andelf/alacritty.git", branch =
 anyhow = "1"
 async-channel = "2"
 clap = { version = "4.5", features = ["derive"] }
-gpui = { git = "https://github.com/zed-industries/zed.git", rev = "f0fa51bb510fc91f6da7ec55f3e0f317f1f975ec", default-features = false }
-gpui_platform = { git = "https://github.com/zed-industries/zed.git", rev = "f0fa51bb510fc91f6da7ec55f3e0f317f1f975ec", default-features = false, features = ["font-kit"] }
+gpui = { git = "https://github.com/zed-industries/zed.git", rev = "cbe8228fc696f69a39b13e707e0f9dde6f3ac0e7", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/zed.git", rev = "cbe8228fc696f69a39b13e707e0f9dde6f3ac0e7", default-features = false, features = ["font-kit"] }
 parking_lot = "0.12"
 portable-pty = "0.9.0"
 raw-window-handle = "0.6"
