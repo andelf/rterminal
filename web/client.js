@@ -884,6 +884,22 @@ function createTab(dto) {
     }
     syncField(tab);
   });
+  // Safari/macOS reports keyCode 13 (CR) for any Ctrl chord; xterm's
+  // evaluateKeyboardEvent switches on keyCode alone, so Ctrl+C silently became
+  // "run the line" and Ctrl+D/Z/W/U were lost to the same path. keyCode is a
+  // deprecated field the platform is free to normalise; the produced letter and
+  // the bare Ctrl flag are the authoritative signal. Recognise the chord here,
+  // before xterm encodes it, and fold the letter to its control byte.
+  if (typeof term.attachCustomKeyEventHandler === "function") {
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown" || !event.ctrlKey || event.shiftKey ||
+          event.altKey || event.metaKey || event.repeat) return true;
+      if (event.key.length !== 1 || !/[a-z]/i.test(event.key)) return true;
+      sendInput(tab, String.fromCharCode(event.key.toLowerCase().charCodeAt(0) & 0x1f), "key");
+      endUtterance(tab);
+      return false;
+    });
+  }
   bindDebug(tab, textarea);
   if (debug.on) {
     dbg("bind", tab, {
