@@ -49,13 +49,37 @@ let asrChunks = [];
 let asrBytes = 0;
 // Smoothed input level that drives the waveform amplitude while recording.
 let asrLevel = 0;
+let asrPendingTimer = null;
+// A microphone permission prompt swallows the modifier's keyup, so a gesture
+// that triggered one can never be ended by a release. Two guards make that
+// harmless: a pending request that takes longer than the timeout is treated as
+// a prompt and cancelled, and a request that does resolve without a known
+// grant is dropped instead of starting a recording nobody can stop.
+let asrPermissionGranted = false;
 const ASR_MAX_BYTES = 1024 * 1024;
+const ASR_PERMISSION_TIMEOUT_MS = 1500;
+
+function asrClearPendingTimer() {
+  if (asrPendingTimer !== null) {
+    clearTimeout(asrPendingTimer);
+    asrPendingTimer = null;
+  }
+}
 
 function asrSavedHotkey() {
   try {
     return localStorage.getItem("rterminal.asrHotkey") || "";
   } catch {
     return "";
+  }
+}
+
+async function asrQueryPermission() {
+  try {
+    const status = await navigator.permissions.query({ name: "microphone" });
+    return status.state;
+  } catch {
+    return "unknown";
   }
 }
 
@@ -73,6 +97,18 @@ function initAsr(config) {
     asrMicButton.title = `Hold ${asrPreset.label} while the quick input has focus, or hold this button`;
   }
   asrSetButtonState("idle");
+  if (asrEnabled) {
+    asrQueryPermission().then((state) => {
+      if (state === "granted") asrPermissionGranted = true;
+      if (state === "denied") {
+        asrEnabled = false;
+        asrMicButton.disabled = true;
+        asrWarning.hidden = false;
+        asrWarning.textContent = "Microphone permission denied";
+        asrMicButton.title = "Microphone permission denied in browser settings";
+      }
+    });
+  }
 }
 
 function asrSetButtonState(state) {
@@ -177,6 +213,17 @@ async function asrStart(source) {
   const token = ++asrSessionToken;
   asrSetButtonState("requesting");
 
+  asrClearPendingTimer();
+  asrPendingTimer = setTimeout(() => {
+    asrPendingTimer = null;
+    if (!asrRequesting || token !== asrSessionToken) return;
+    asrCancel("permission");
+    // The permission dialog swallowed the key release, so this attempt is
+    // over. Say so instead of leaving a silent no-op.
+    asrWarning.hidden = false;
+    asrWarning.textContent = "Microphone permission needed — hold again";
+  }, ASR_PERMISSION_TIMEOUT_MS);
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -195,8 +242,19 @@ async function asrStart(source) {
       asrCancel("focus");
       return;
     }
+    asrClearPendingTimer();
+    if (!asrPermissionGranted) {
+      // The prompt just closed; its keyup is gone. Drop this attempt.
+      asrPermissionGranted = true;
+      for (const track of stream.getTracks()) track.stop();
+      asrCancel("prime");
+      asrWarning.hidden = false;
+      asrWarning.textContent = "Microphone ready — hold again";
+      return;
+    }
     asrRequesting = false;
     asrRecording = true;
+    asrWarning.hidden = true;
     asrSetButtonState("recording");
 
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -241,6 +299,7 @@ async function asrStart(source) {
 
 function asrCancel(reason) {
   if (!asrRecording && !asrRequesting) return;
+  asrClearPendingTimer();
   asrSessionToken++;
   const wasHotkey = asrSource === "hotkey";
   asrRecording = false;
@@ -272,6 +331,7 @@ function asrAppendText(text) {
 
 async function asrFinish() {
   if (!asrRecording) return;
+  asrClearPendingTimer();
   asrSessionToken++;
   asrRecording = false;
   const source = asrSource;
