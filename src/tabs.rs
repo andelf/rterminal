@@ -367,6 +367,19 @@ impl TerminalTabs {
         web_client_should_yield(client, self.web_owner())
     }
 
+    /// Web client is gone: drop the browser-driven grid override so the grid
+    /// follows the native window again, and restore the pre-browser window
+    /// size so the desktop layout takes over immediately.
+    fn web_disconnect_cleanup(&mut self, cx: &mut Context<Self>) {
+        for tab in &self.tabs {
+            if let TerminalTabKind::Terminal { terminal, .. } = &tab.kind {
+                terminal.update(cx, |term, _| term.clear_web_grid_override());
+            }
+        }
+        self.pending_sync_to_window = true;
+        self.pending_window_restore = self.browser_size_restore.is_some();
+    }
+
     fn resolve_tab(
         &self,
         selector: crate::api_protocol::TabSelector,
@@ -498,6 +511,18 @@ impl Render for TerminalTabs {
             self.request_focus_active_tab(window, cx);
         }
 
+        // A silently-dead web client (browser closed without a detach) must
+        // hand the window back to the desktop immediately. Runs before the
+        // restore block so the restore is consumed in this same pass.
+        if self
+            .web_client
+            .as_ref()
+            .is_some_and(|client| client.last_seen.elapsed() > WEB_CLIENT_TIMEOUT)
+        {
+            self.web_client = None;
+            self.web_disconnect_cleanup(cx);
+        }
+
         if self.pending_window_restore {
             self.pending_window_restore = false;
             if let Some(restore) = self.browser_size_restore.take() {
@@ -549,15 +574,6 @@ impl Render for TerminalTabs {
                 self.browser_size_target = Some(target);
                 window.resize(target);
             }
-        }
-
-        if self
-            .web_client
-            .as_ref()
-            .is_some_and(|client| client.last_seen.elapsed() > WEB_CLIENT_TIMEOUT)
-        {
-            self.web_client = None;
-            self.pending_sync_to_window = true;
         }
 
         let web_connected = self.web_client.is_some();

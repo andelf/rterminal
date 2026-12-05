@@ -272,7 +272,7 @@ pub(super) fn apply(
                     .is_some_and(|client| client.id == id)
                 {
                     this.web_client = None;
-                    this.pending_sync_to_window = true;
+                    this.web_disconnect_cleanup(cx);
                 }
 
                 // Mode changes update pending window/grid work for render().
