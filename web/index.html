@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/web/icons/apple-touch-icon.png?v=1">
   <link rel="manifest" href="/web/manifest.webmanifest">
   <link rel="stylesheet" href="/web/vendor/xterm.min.css?v=5.5.0">
-  <link rel="stylesheet" href="/web/style.css?v=20261204-1">
+  <link rel="stylesheet" href="/web/style.css?v=20261205-1">
 </head>
 <body>
   <!-- Lucide Icons (ISC): web/vendor/lucide-LICENSE -->
@@ -85,7 +85,7 @@
     <button id="steal-client" class="steal-client" type="button" title="Disconnect the other web client and take over this terminal" hidden>Steal</button>
     <span id="asr-warning" class="asr-warning" role="status" hidden>Speech input unavailable</span>
     <form id="staged-input-form" class="staged-input-form" autocomplete="off">
-      <button id="asr-mic" class="icon-btn asr-mic" type="button" aria-label="Hold to dictate into quick input" aria-pressed="false" title="Speech recognition unavailable: SenseVoice model not found" disabled><svg class="ui-icon" aria-hidden="true"><use href="#i-mic"/></svg></button>
+      <button id="asr-mic" class="icon-btn asr-mic" type="button" aria-label="Hold to dictate into quick input" aria-pressed="false" title="Speech recognition unavailable: SenseVoice model not found" disabled><svg class="ui-icon asr-mic-icon" aria-hidden="true"><use href="#i-mic"/></svg><span class="asr-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
       <input id="staged-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="input any text" aria-label="Text to insert into the active terminal; empty submission sends Enter" title="Type or dictate text. Tap the return icon or press Enter to insert it. Empty submission sends Enter; Backspace on an empty field deletes in the terminal.">
       <button id="staged-input-send" type="submit" aria-label="Insert staged text; an empty field sends Enter" title="Insert text at the active terminal cursor; submit an empty field to send Enter"><svg class="ui-icon" aria-hidden="true"><use href="#i-return"/></svg></button>
     </form>
@@ -124,7 +124,7 @@
   <script src="/web/input.js?v=20261205-3"></script>
   <script src="/web/keyboard.js?v=20261128-9"></script>
   <script src="/web/client.js?v=20261201-1"></script>
-  <script src="/web/asr.js?v=20261204-4"></script>
+  <script src="/web/asr.js?v=20261205-1"></script>
   <script src="/web/app.js?v=20261204-1"></script>
 </body>
 </html>

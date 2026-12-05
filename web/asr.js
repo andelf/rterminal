@@ -23,7 +23,13 @@ let asrPreset = ASR_HOTKEY_PRESETS["meta-right"];
 let asrHotkeyHeld = false;
 let asrSuppressed = false;
 let asrRecording = false;
+let asrRequesting = false;
+let asrSessionToken = 0;
 let asrSource = null;
+
+function asrBusy() {
+  return asrRecording || asrRequesting;
+}
 
 let asrStream = null;
 let asrContext = null;
@@ -60,6 +66,15 @@ function initAsr(config) {
 function asrSetButtonState(state) {
   asrMicButton.dataset.state = state;
   asrMicButton.setAttribute("aria-pressed", String(state === "recording"));
+  if (asrEnabled) {
+    asrMicButton.title = state === "requesting"
+      ? "Waiting for microphone permission..."
+      : state === "recording"
+        ? "Recording... release to recognise"
+        : state === "processing"
+          ? "Recognising..."
+          : `Hold ${asrPreset.label} while the quick input has focus, or hold this button`;
+  }
 }
 
 function asrPresetMatches(preset, event) {
@@ -79,7 +94,7 @@ function asrPresetReleaseMatches(preset, event) {
 
 function asrCanStartFromHotkey() {
   return asrEnabled && webAuthorized && !state.clientBlocked &&
-    document.activeElement === stagedInput && !asrRecording;
+    document.activeElement === stagedInput && !asrBusy();
 }
 
 function asrResample(input, inputRate) {
@@ -132,18 +147,19 @@ function asrTeardownAudio() {
 }
 
 async function asrStart(source) {
-  if (!asrEnabled || asrRecording) return;
+  if (!asrEnabled || asrBusy()) return;
   if (!webAuthorized || state.clientBlocked) return;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     report(new Error("Microphone needs HTTPS or localhost"));
     return;
   }
 
-  asrRecording = true;
+  asrRequesting = true;
   asrSource = source;
   asrChunks = [];
   asrBytes = 0;
-  asrSetButtonState("recording");
+  const token = ++asrSessionToken;
+  asrSetButtonState("requesting");
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -158,10 +174,14 @@ async function asrStart(source) {
         autoGainControl: false
       }
     });
-    if (!asrRecording) {
+    if (!asrRequesting || token !== asrSessionToken || document.hidden || !document.hasFocus()) {
       for (const track of stream.getTracks()) track.stop();
+      asrCancel("focus");
       return;
     }
+    asrRequesting = false;
+    asrRecording = true;
+    asrSetButtonState("recording");
 
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     let context;
@@ -198,9 +218,11 @@ async function asrStart(source) {
 }
 
 function asrCancel(reason) {
-  if (!asrRecording) return;
+  if (!asrRecording && !asrRequesting) return;
+  asrSessionToken++;
   const wasHotkey = asrSource === "hotkey";
   asrRecording = false;
+  asrRequesting = false;
   asrSource = null;
   asrChunks = [];
   asrBytes = 0;
@@ -228,6 +250,7 @@ function asrAppendText(text) {
 
 async function asrFinish() {
   if (!asrRecording) return;
+  asrSessionToken++;
   asrRecording = false;
   const source = asrSource;
   asrSource = null;
@@ -273,7 +296,7 @@ async function asrFinish() {
 }
 
 asrMicButton.addEventListener("pointerdown", (event) => {
-  if (!asrEnabled || asrRecording) return;
+  if (!asrEnabled || asrBusy()) return;
   if (event.button !== 0) return;
   event.preventDefault();
   try { asrMicButton.setPointerCapture(event.pointerId); } catch {}
@@ -284,7 +307,8 @@ asrMicButton.addEventListener("pointerdown", (event) => {
 asrMicButton.addEventListener("pointerup", (event) => {
   if (asrSource !== "button") return;
   event.preventDefault();
-  asrFinish();
+  if (asrRequesting) asrCancel("release");
+  else asrFinish();
 });
 
 asrMicButton.addEventListener("pointercancel", () => {
@@ -293,7 +317,7 @@ asrMicButton.addEventListener("pointercancel", () => {
 
 asrMicButton.addEventListener("keydown", (event) => {
   if (event.key !== " " && event.key !== "Enter") return;
-  if (asrRecording) return;
+  if (asrBusy()) return;
   event.preventDefault();
   stagedInput.focus();
   asrStart("button");
@@ -303,7 +327,8 @@ asrMicButton.addEventListener("keyup", (event) => {
   if (event.key !== " " && event.key !== "Enter") return;
   if (asrSource !== "button") return;
   event.preventDefault();
-  asrFinish();
+  if (asrRequesting) asrCancel("release");
+  else asrFinish();
 });
 
 document.addEventListener("keydown", (event) => {
@@ -320,6 +345,10 @@ document.addEventListener("keyup", (event) => {
   event.preventDefault();
   event.stopPropagation();
   asrHotkeyHeld = false;
+  if (asrRequesting) {
+    asrCancel("release");
+    return;
+  }
   if (asrSuppressed) {
     asrSuppressed = false;
     return;
@@ -337,4 +366,11 @@ document.addEventListener("keydown", (event) => {
   asrStart("hotkey");
 }, true);
 
-window.addEventListener("blur", () => asrCancel("blur"));
+function asrLoseFocus() {
+  if (asrBusy()) asrCancel("focus");
+}
+window.addEventListener("blur", asrLoseFocus);
+window.addEventListener("pagehide", asrLoseFocus);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) asrLoseFocus();
+});
