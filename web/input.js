@@ -2,6 +2,50 @@ function currentTab() {
   return state.active === null ? null : state.tabs.get(state.active) || null;
 }
 
+// Small in-page history for the staged quick input. It is deliberately local
+// to this browser tab: these are texts the user staged for the terminal, not
+// the shell's own history. Up/Down walk the last ten non-empty submissions;
+// Down past the newest entry restores the draft that was in the field before
+// history navigation started.
+const STAGED_HISTORY_LIMIT = 10;
+let stagedHistory = [];
+let stagedHistoryIndex = -1;
+let stagedDraft = "";
+
+function setStagedHistoryValue(value) {
+  stagedInput.value = value;
+  const end = value.length;
+  stagedInput.setSelectionRange(end, end);
+}
+
+function handleStagedHistoryKey(event) {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  if (!stagedHistory.length) return false;
+
+  if (event.key === "ArrowUp") {
+    if (stagedHistoryIndex === -1) {
+      stagedDraft = stagedInput.value;
+      stagedHistoryIndex = stagedHistory.length - 1;
+    } else if (stagedHistoryIndex > 0) {
+      stagedHistoryIndex--;
+    }
+    setStagedHistoryValue(stagedHistory[stagedHistoryIndex]);
+    return true;
+  }
+
+  if (stagedHistoryIndex === -1) return false;
+  if (stagedHistoryIndex < stagedHistory.length - 1) {
+    stagedHistoryIndex++;
+    setStagedHistoryValue(stagedHistory[stagedHistoryIndex]);
+  } else {
+    stagedHistoryIndex = -1;
+    setStagedHistoryValue(stagedDraft);
+  }
+  return true;
+}
+
 // A separate field for speech recognition and other input methods that rewrite
 // their text while producing it. Nothing reaches the PTY until submission, so
 // no prefix comparison, synthetic Backspace or utterance mirror is involved.
@@ -10,6 +54,22 @@ function currentTab() {
 // submit (iOS does), so handle the gesture explicitly on both keydown and
 // beforeinput. Empty submission is the documented shortcut for terminal Enter.
 stagedInput.addEventListener("keydown", (event) => {
+  if (handleStagedHistoryKey(event)) {
+    event.preventDefault();
+    return;
+  }
+  // Escape belongs to the terminal when the staged field has focus and no
+  // overlay owns it. Help/scrollback/auth keep their own Escape handling.
+  if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229 &&
+      !event.altKey && !event.ctrlKey && !event.metaKey &&
+      helpOverlay.hidden && scrollbackView.hidden && authOverlay.hidden) {
+    const tab = currentTab();
+    if (tab && !state.clientBlocked) {
+      event.preventDefault();
+      sendInput(tab, "\x1b", "staged");
+      return;
+    }
+  }
   // Every other control is an action, not an editor: Tab must not move focus
   // to the submit button or the header buttons, or the next keystroke would
   // activate that control instead of staging text for the terminal.
@@ -40,7 +100,19 @@ stagedInputForm.addEventListener("submit", (event) => {
   // Non-empty text is inserted exactly as written, without an implicit CR.
   // An empty submission is the explicit shortcut for the terminal Enter key.
   sendInput(tab, text || "\r", "staged");
+  if (text) {
+    stagedHistory.push(text);
+    if (stagedHistory.length > STAGED_HISTORY_LIMIT) stagedHistory.shift();
+  }
+  stagedHistoryIndex = -1;
+  stagedDraft = "";
   stagedInput.value = "";
+});
+
+// If the user edits a recalled entry, that edit becomes the draft restored by
+// a later ArrowDown past the newest history item.
+stagedInput.addEventListener("input", () => {
+  if (stagedHistoryIndex >= 0) stagedDraft = stagedInput.value;
 });
 
 // Backspace normally edits only this staging field. Once the field is empty,
