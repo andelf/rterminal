@@ -223,6 +223,7 @@ function asrAppendText(text) {
   stagedInput.value += addition;
   stagedInput.focus();
   stagedInput.setSelectionRange(stagedInput.value.length, stagedInput.value.length);
+  keepStagedCaretVisible();
 }
 
 async function asrFinish() {

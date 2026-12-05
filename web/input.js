@@ -12,10 +12,19 @@ let stagedHistory = [];
 let stagedHistoryIndex = -1;
 let stagedDraft = "";
 
+function keepStagedCaretVisible() {
+  // Browsers scroll natively while typing. Programmatic value changes
+  // (history recall, speech append) need an explicit nudge on WebKit.
+  if ((stagedInput.selectionStart ?? 0) === stagedInput.value.length) {
+    stagedInput.scrollLeft = stagedInput.scrollWidth;
+  }
+}
+
 function setStagedHistoryValue(value) {
   stagedInput.value = value;
   const end = value.length;
   stagedInput.setSelectionRange(end, end);
+  keepStagedCaretVisible();
 }
 
 function handleStagedHistoryKey(event) {
@@ -113,6 +122,7 @@ stagedInputForm.addEventListener("submit", (event) => {
 // a later ArrowDown past the newest history item.
 stagedInput.addEventListener("input", () => {
   if (stagedHistoryIndex >= 0) stagedDraft = stagedInput.value;
+  keepStagedCaretVisible();
 });
 
 // Backspace normally edits only this staging field. Once the field is empty,
