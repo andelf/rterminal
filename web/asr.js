@@ -178,6 +178,10 @@ function asrAppendPcm(float32) {
   }
 }
 
+function asrStopStream(stream) {
+  for (const track of stream.getTracks()) track.stop();
+}
+
 function asrTeardownAudio() {
   if (asrProcessor) {
     asrProcessor.onaudioprocess = null;
@@ -186,9 +190,7 @@ function asrTeardownAudio() {
   if (asrSilent) {
     try { asrSilent.disconnect(); } catch {}
   }
-  if (asrStream) {
-    for (const track of asrStream.getTracks()) track.stop();
-  }
+  if (asrStream) asrStopStream(asrStream);
   if (asrContext && asrContext.state !== "closed") {
     asrContext.close().catch(() => {});
   }
@@ -213,7 +215,6 @@ async function asrStart(source) {
   const token = ++asrSessionToken;
   asrSetButtonState("requesting");
 
-  asrClearPendingTimer();
   asrPendingTimer = setTimeout(() => {
     asrPendingTimer = null;
     if (!asrRequesting || token !== asrSessionToken) return;
@@ -238,20 +239,20 @@ async function asrStart(source) {
       }
     });
     if (!asrRequesting || token !== asrSessionToken || document.hidden || !document.hasFocus()) {
-      for (const track of stream.getTracks()) track.stop();
+      asrStopStream(stream);
       asrCancel("focus");
       return;
     }
-    asrClearPendingTimer();
     if (!asrPermissionGranted) {
       // The prompt just closed; its keyup is gone. Drop this attempt.
       asrPermissionGranted = true;
-      for (const track of stream.getTracks()) track.stop();
+      asrStopStream(stream);
       asrCancel("prime");
       asrWarning.hidden = false;
       asrWarning.textContent = "Microphone ready — hold again";
       return;
     }
+    asrClearPendingTimer();
     asrRequesting = false;
     asrRecording = true;
     asrWarning.hidden = true;
@@ -325,13 +326,11 @@ function asrAppendText(text) {
   }
   stagedInput.value += addition;
   stagedInput.focus();
-  stagedInput.setSelectionRange(stagedInput.value.length, stagedInput.value.length);
-  keepStagedCaretVisible();
+  placeStagedCaretAtEnd();
 }
 
 async function asrFinish() {
   if (!asrRecording) return;
-  asrClearPendingTimer();
   asrSessionToken++;
   asrRecording = false;
   const source = asrSource;
@@ -386,12 +385,14 @@ asrMicButton.addEventListener("pointerdown", (event) => {
   asrStart("button");
 });
 
-asrMicButton.addEventListener("pointerup", (event) => {
+function asrReleaseButton(event) {
   if (asrSource !== "button") return;
   event.preventDefault();
   if (asrRequesting) asrCancel("release");
   else asrFinish();
-});
+}
+
+asrMicButton.addEventListener("pointerup", asrReleaseButton);
 
 asrMicButton.addEventListener("pointercancel", () => {
   if (asrSource === "button") asrCancel("pointer");
@@ -407,10 +408,7 @@ asrMicButton.addEventListener("keydown", (event) => {
 
 asrMicButton.addEventListener("keyup", (event) => {
   if (event.key !== " " && event.key !== "Enter") return;
-  if (asrSource !== "button") return;
-  event.preventDefault();
-  if (asrRequesting) asrCancel("release");
-  else asrFinish();
+  asrReleaseButton(event);
 });
 
 document.addEventListener("keydown", (event) => {

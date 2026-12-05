@@ -20,11 +20,15 @@ function keepStagedCaretVisible() {
   }
 }
 
-function setStagedHistoryValue(value) {
-  stagedInput.value = value;
-  const end = value.length;
+function placeStagedCaretAtEnd() {
+  const end = stagedInput.value.length;
   stagedInput.setSelectionRange(end, end);
   keepStagedCaretVisible();
+}
+
+function setStagedHistoryValue(value) {
+  stagedInput.value = value;
+  placeStagedCaretAtEnd();
 }
 
 function handleStagedHistoryKey(event) {
@@ -164,7 +168,7 @@ function sendInput(tab, data, source = "key") {
   followCursor(tab);
   // A queued retraction must reach the PTY before anything typed after it.
   if (source !== "reconcile") flushHold(tab);
-  dbg("send", tab, { src: source, text: clip(data), hex: hexOf(data), len: data.length });
+  if (debug.on) dbg("send", tab, { src: source, text: clip(data), hex: hexOf(data), len: data.length });
   // Every byte leaves through this one function, after the caller has encoded
   // it. That makes it the safe place to spend a one-shot modifier: the key
   // that had to be modified has already been built, and the next key will be

@@ -96,7 +96,6 @@ function scheduleFit() {
     const tab = currentTab();
     if (tab) {
       fitTab(tab);
-      applyPadding(tab);
       // When the keyboard covers the bottom, pushing the live rows above it
       // is all we do: no PTY resize, no native window resize.
       revealBottom(tab);
@@ -199,6 +198,7 @@ function pinDocument() {
 
 const scrollDebugTimes = new WeakMap();
 function recordDomScroll(event) {
+  if (!debug.on) return;
   const target = event.target;
   const element = target === document ? document.scrollingElement : target;
   if (!element) return;
@@ -268,6 +268,7 @@ document.addEventListener("touchcancel", () => { touchScrollStart = null; }, { p
 
 let lastViewportDebugAt = 0;
 function recordViewport(event) {
+  if (!debug.on) return;
   const now = Date.now();
   if (now - lastViewportDebugAt < 250) return;
   lastViewportDebugAt = now;

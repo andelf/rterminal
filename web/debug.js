@@ -206,6 +206,7 @@ function bindDebug(tab, textarea) {
     dbg("comp", tab, { p: "end", data: clip(event.data), value: textareaValue(tab) });
   }, true);
   target.addEventListener("beforeinput", (event) => {
+    if (!debug.on) return;
     // getTargetRanges() is the spec's description of the edit: a replacement
     // covers existing text, an insertion is zero-width. Recording it makes the
     // difference between an IME rewriting its sentence and a new insertion
@@ -225,6 +226,7 @@ function bindDebug(tab, textarea) {
     });
   }, true);
   target.addEventListener("input", (event) => {
+    if (!debug.on) return;
     dbg("input", tab, {
       it: event.inputType || "",
       data: clip(event.data),
@@ -234,6 +236,7 @@ function bindDebug(tab, textarea) {
     });
   }, true);
   target.addEventListener("paste", (event) => {
+    if (!debug.on) return;
     const text = event.clipboardData ? event.clipboardData.getData("text") : "";
     dbg("paste", tab, { text: clip(text), hex: hexOf(text) });
   }, true);

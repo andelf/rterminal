@@ -153,8 +153,6 @@ body.with-toolbar {
   border-color: #3a4256;
 }
 
-.key-toolbar .key-mod { color: #e7c547; }
-
 /* One-tap modifiers are blue and are spent by the next key. */
 .key-toolbar button.key-toggle.active,
 .key-toolbar button.key-toggle.active:hover,

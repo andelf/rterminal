@@ -172,7 +172,10 @@ function applyPadding(tab) {
 function fitTab(tab, forceSync = false, allowKeyboardSync = false) {
   // A blocked page is not the owner: it must never push a grid or a native
   // window resize. Its own viewport size is irrelevant to the PTY.
-  if (state.clientBlocked) return Promise.resolve();
+  if (state.clientBlocked) {
+    applyPadding(tab);
+    return Promise.resolve();
+  }
   // The web grid is ALWAYS the native PTY grid. The screen.ansi repaint is
   // rendered for exactly dto.cols x dto.rows, so mirroring that grid 1:1 keeps
   // the cursor and every cell aligned. Letting the browser pick its own grid
@@ -321,11 +324,7 @@ function startStream(tab) {
     if (message.type === "snapshot") {
       const alt = message.alt === true;
       const ansi = typeof message.ansi === "string" ? message.ansi : "";
-      if (isCompositionInput(tab)) {
-        tab.pendingPaint = { alt, ansi };
-      } else {
-        paintSnapshot(tab, alt, ansi);
-      }
+      queueOrPaintSnapshot(tab, alt, ansi);
       statusEl.textContent = `tab ${tab.id} · ${tab.term.cols}×${tab.term.rows}`;
       clearError();
     }
@@ -381,6 +380,15 @@ function paintSnapshot(tab, alt, ansi) {
   }
 }
 
+function queueOrPaintSnapshot(tab, alt, ansi) {
+  if (isCompositionInput(tab)) {
+    tab.pendingPaint = { alt, ansi };
+    return false;
+  }
+  paintSnapshot(tab, alt, ansi);
+  return true;
+}
+
 function flushPendingPaint(tab) {
   const pending = tab.pendingPaint;
   tab.pendingPaint = null;
@@ -394,11 +402,7 @@ async function fetchSnapshot(tab) {
     if (state.active !== tab.id || !raw) return;
     const alt = raw[0] === "1";
     const ansi = raw.slice(1);
-    if (isCompositionInput(tab)) {
-      // Defer, do not drop: the PTY keeps running while the user composes.
-      tab.pendingPaint = { alt, ansi };
-    } else {
-      paintSnapshot(tab, alt, ansi);
+    if (queueOrPaintSnapshot(tab, alt, ansi)) {
       clearError();
       statusEl.textContent = `tab ${tab.id} · ${tab.term.cols}×${tab.term.rows}`;
     }
@@ -419,7 +423,8 @@ async function poll(tab) {
 function updateTabButtons() {
   for (const [id, tab] of state.tabs) {
     tab.button.classList.toggle("active", id === state.active);
-    tab.title.textContent = tab.dto.title || `tab ${id}`;
+    const title = tab.dto.title || `tab ${id}`;
+    if (tab.title.textContent !== title) tab.title.textContent = title;
   }
 }
 
@@ -465,7 +470,6 @@ function activate(id, fromUser) {
     // hidden tab catches up when it becomes visible again.
     applyFontToTab(next);
     fitTab(next);
-    applyPadding(next);
     if (next.followCursor) scrollToCursor(next);
     startStream(next);
     if (terminalFocused) {
@@ -487,11 +491,7 @@ function destroyTab(tab) {
   stopPolling(tab);
   // Drop any queued retraction: sending it would hit a tab that no longer
   // exists.
-  tab.pendingText = null;
-  if (tab.reconcileTimer !== null) {
-    clearTimeout(tab.reconcileTimer);
-    tab.reconcileTimer = null;
-  }
+  cancelHold(tab);
   tab.button.remove();
   tab.wrapper.remove();
   state.tabs.delete(tab.id);
@@ -786,7 +786,7 @@ function createTab(dto) {
   if (typeof term.onBinary === "function") {
     term.onBinary((data) => {
       const text = textOf(data);
-      dbg("ondata", tab, {
+      if (debug.on) dbg("ondata", tab, {
         text: clip(text), hex: hexOf(text), len: text.length,
         it: tab.lastInputType, ime: tab.lastInputIsComposing,
         composing: tab.composing, printable: false, binary: true
@@ -801,7 +801,7 @@ function createTab(dto) {
   term.onData((data) => {
     const text = textOf(data);
     // Snapshot the decision inputs at the moment xterm handed us the bytes.
-    dbg("ondata", tab, {
+    if (debug.on) dbg("ondata", tab, {
       text: clip(text),
       hex: hexOf(text),
       len: text.length,
@@ -956,7 +956,6 @@ async function refresh() {
     const activeTab = currentTab();
     if (activeTab) {
       fitTab(activeTab);
-      applyPadding(activeTab);
     }
     notifyClient(true);
   } catch (error) {
@@ -1013,7 +1012,6 @@ sizeModeButton.addEventListener("click", () => {
   const tab = currentTab();
   if (tab) {
     fitTab(tab, state.sizeMode === "browser");
-    applyPadding(tab);
   }
 });
 
@@ -1072,7 +1070,6 @@ function applyFontSize(size) {
     Promise.resolve(fitTab(tab)).then((pushed) => {
       if (pushed) fetchSnapshot(tab);
     });
-    applyPadding(tab);
   }
   syncFontSizeUi();
 }

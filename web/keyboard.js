@@ -14,7 +14,6 @@ function makeKeyButton(key, onPress) {
   button.type = "button";
   button.textContent = key.label;
   button.title = key.title || key.label;
-  if (key.mod) button.classList.add("key-mod");
   button.addEventListener("pointerdown", () => flashToolbarKey(button));
   const press = () => onPress();
   if (key.repeat) {
@@ -170,10 +169,7 @@ const SCREEN_KEY_ROWS_MAC = [
   SCREEN_KEY_ROWS_WIN[1],
   SCREEN_KEY_ROWS_WIN[2],
   [
-    skCaps(),
-    ...skLetters("ASDFGHJKL"),
-    sk(";", ";", "Semicolon", 186, ":"),
-    sk("'", "'", "Quote", 222, '"'),
+    ...SCREEN_KEY_ROWS_WIN[3].slice(0, -1),
     sk("return", "Enter", "Enter", 13, null, { wide: true })
   ],
   SCREEN_KEY_ROWS_WIN[4],
