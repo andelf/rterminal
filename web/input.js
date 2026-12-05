@@ -79,11 +79,20 @@ stagedInput.addEventListener("keydown", (event) => {
       return;
     }
   }
-  // Every other control is an action, not an editor: Tab must not move focus
-  // to the submit button or the header buttons, or the next keystroke would
-  // activate that control instead of staging text for the terminal.
+  // Tab hands the keyboard to the terminal. Tab must never move focus to the
+  // submit button or header controls, or the next keystroke would activate
+  // that control instead of reaching the PTY. Right Command in the terminal
+  // returns to this field, so the loop needs no touch input.
   if (event.key === "Tab") {
     event.preventDefault();
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const tab = currentTab();
+    const field = tab && textareaEl(tab);
+    if (field) {
+      terminalEditorFocused = true;
+      field.focus({ preventScroll: true });
+    }
     return;
   }
   if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;

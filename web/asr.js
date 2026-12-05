@@ -31,12 +31,24 @@ function asrBusy() {
   return asrRecording || asrRequesting;
 }
 
+function asrIsTerminalFocus() {
+  const el = document.activeElement;
+  return Boolean(el && el.classList && el.classList.contains("xterm-helper-textarea"));
+}
+
+function asrHotkeyTargetAllowed() {
+  if (!helpOverlay.hidden || !scrollbackView.hidden || !authOverlay.hidden) return false;
+  return document.activeElement === stagedInput || asrIsTerminalFocus();
+}
+
 let asrStream = null;
 let asrContext = null;
 let asrProcessor = null;
 let asrSilent = null;
 let asrChunks = [];
 let asrBytes = 0;
+// Smoothed input level that drives the waveform amplitude while recording.
+let asrLevel = 0;
 const ASR_MAX_BYTES = 1024 * 1024;
 
 function asrSavedHotkey() {
@@ -66,6 +78,10 @@ function initAsr(config) {
 function asrSetButtonState(state) {
   asrMicButton.dataset.state = state;
   asrMicButton.setAttribute("aria-pressed", String(state === "recording"));
+  if (state !== "recording") {
+    asrLevel = 0;
+    asrMicButton.style.removeProperty("--asr-level");
+  }
   if (asrEnabled) {
     asrMicButton.title = state === "requesting"
       ? "Waiting for microphone permission..."
@@ -94,7 +110,7 @@ function asrPresetReleaseMatches(preset, event) {
 
 function asrCanStartFromHotkey() {
   return asrEnabled && webAuthorized && !state.clientBlocked &&
-    document.activeElement === stagedInput && !asrBusy();
+    asrHotkeyTargetAllowed() && !asrBusy();
 }
 
 function asrResample(input, inputRate) {
@@ -198,6 +214,12 @@ async function asrStart(source) {
     processor.onaudioprocess = (event) => {
       if (!asrRecording) return;
       const input = event.inputBuffer.getChannelData(0);
+      let sum = 0;
+      for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+      const rms = Math.sqrt(sum / Math.max(1, input.length));
+      const target = Math.min(1, rms * 6);
+      asrLevel = asrLevel * 0.7 + target * 0.3;
+      asrMicButton.style.setProperty("--asr-level", asrLevel.toFixed(3));
       const rate = context.sampleRate || 16000;
       asrAppendPcm(asrResample(input, rate));
     };
@@ -361,6 +383,7 @@ document.addEventListener("keydown", (event) => {
   if (!asrPresetMatches(asrPreset, event)) return;
   event.preventDefault();
   event.stopPropagation();
+  if (asrIsTerminalFocus()) stagedInput.focus();
   asrHotkeyHeld = true;
   asrSuppressed = false;
   asrStart("hotkey");
