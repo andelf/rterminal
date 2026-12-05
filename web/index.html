@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/web/icons/apple-touch-icon.png?v=1">
   <link rel="manifest" href="/web/manifest.webmanifest">
   <link rel="stylesheet" href="/web/vendor/xterm.min.css?v=5.5.0">
-  <link rel="stylesheet" href="/web/style.css?v=20261128-9">
+  <link rel="stylesheet" href="/web/style.css?v=20261204-1">
 </head>
 <body>
   <!-- Lucide Icons (ISC): web/vendor/lucide-LICENSE -->
@@ -28,6 +28,7 @@
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
     <symbol id="i-return" viewBox="0 0 24 24"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></symbol>
   </svg>
   <header class="topbar">
     <button id="new-tab" class="icon-btn" title="New tab" aria-label="New tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
@@ -82,7 +83,9 @@
     </span>
     <span id="status">connecting…</span>
     <button id="steal-client" class="steal-client" type="button" title="Disconnect the other web client and take over this terminal" hidden>Steal</button>
+    <span id="asr-warning" class="asr-warning" role="status" hidden>Speech input unavailable</span>
     <form id="staged-input-form" class="staged-input-form" autocomplete="off">
+      <button id="asr-mic" class="icon-btn asr-mic" type="button" aria-label="Hold to dictate into quick input" aria-pressed="false" title="Speech recognition unavailable: SenseVoice model not found" disabled><svg class="ui-icon" aria-hidden="true"><use href="#i-mic"/></svg></button>
       <input id="staged-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="input any text" aria-label="Text to insert into the active terminal; empty submission sends Enter" title="Type or dictate text. Tap the return icon or press Enter to insert it. Empty submission sends Enter; Backspace on an empty field deletes in the terminal.">
       <button id="staged-input-send" type="submit" aria-label="Insert staged text; an empty field sends Enter" title="Insert text at the active terminal cursor; submit an empty field to send Enter"><svg class="ui-icon" aria-hidden="true"><use href="#i-return"/></svg></button>
     </form>
@@ -121,6 +124,7 @@
   <script src="/web/input.js?v=20261129-1"></script>
   <script src="/web/keyboard.js?v=20261128-9"></script>
   <script src="/web/client.js?v=20261201-1"></script>
-  <script src="/web/app.js?v=20261128-9"></script>
+  <script src="/web/asr.js?v=20261204-3"></script>
+  <script src="/web/app.js?v=20261204-1"></script>
 </body>
 </html>

@@ -22,6 +22,7 @@ function startWebApp(config) {
   webAuthorized = true;
   authOverlay.hidden = true;
   if (config && config.ws_port) state.wsPort = Number(config.ws_port);
+  initAsr(config);
   flushDebug(false);
   // Claim ownership before anything draws. If another page already owns the
   // terminal the claim is refused and we stay a read-only bystander for the

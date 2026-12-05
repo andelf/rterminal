@@ -22,6 +22,7 @@ mod embedded {
     pub(crate) const INPUT_JS: &str = "";
     pub(crate) const KEYBOARD_JS: &str = "";
     pub(crate) const CLIENT_JS: &str = "";
+    pub(crate) const ASR_JS: &str = "";
     pub(crate) const APP_JS: &str = "";
     pub(crate) const XTERM_JS: &str = "";
     pub(crate) const XTERM_CSS: &str = "";
@@ -42,6 +43,7 @@ mod embedded {
     pub(crate) const INPUT_JS: &str = include_str!("../web/input.js");
     pub(crate) const KEYBOARD_JS: &str = include_str!("../web/keyboard.js");
     pub(crate) const CLIENT_JS: &str = include_str!("../web/client.js");
+    pub(crate) const ASR_JS: &str = include_str!("../web/asr.js");
     pub(crate) const APP_JS: &str = include_str!("../web/app.js");
     pub(crate) const XTERM_JS: &str = include_str!("../web/vendor/xterm.min.js");
     pub(crate) const XTERM_CSS: &str = include_str!("../web/vendor/xterm.min.css");
@@ -124,6 +126,7 @@ pub(crate) fn is_public_path(path: &str) -> bool {
             | "/web/input.js"
             | "/web/keyboard.js"
             | "/web/client.js"
+            | "/web/asr.js"
             | "/web/app.js"
             | "/web/manifest.webmanifest"
             | "/web/vendor/xterm.min.js"
@@ -197,6 +200,10 @@ pub(crate) fn static_response(path: &str) -> Option<RouteOutcome> {
             "text/javascript; charset=utf-8",
             load("client.js", embedded::CLIENT_JS),
         ),
+        "/web/asr.js" => (
+            "text/javascript; charset=utf-8",
+            load("asr.js", embedded::ASR_JS),
+        ),
         "/web/app.js" => (
             "text/javascript; charset=utf-8",
             load("app.js", embedded::APP_JS),
@@ -239,6 +246,7 @@ mod tests {
             "/web/input.js",
             "/web/keyboard.js",
             "/web/client.js",
+            "/web/asr.js",
             "/web/app.js",
             "/web/manifest.webmanifest",
             "/web/vendor/xterm.min.js",

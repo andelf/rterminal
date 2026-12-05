@@ -3,12 +3,12 @@ use crate::api_protocol::{
     TabSelector, WebClientRequest, oneshot,
 };
 use async_channel::Sender;
-use axum::extract::State;
+use axum::Router;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use std::sync::OnceLock;
 use std::thread;
 
@@ -48,7 +48,12 @@ fn parse_request_with_client(
         return Ok(RouteOutcome::Immediate {
             status: 200,
             content_type: "application/json; charset=utf-8",
-            body: format!("{{\"ws_port\":{}}}", WS_PORT.get().copied().unwrap_or(7878)),
+            body: format!(
+                "{{\"ws_port\":{},\"asr\":{},\"asr_hotkey\":\"{}\"}}",
+                WS_PORT.get().copied().unwrap_or(7878),
+                crate::asr::enabled(),
+                crate::asr::DEFAULT_HOTKEY_ID
+            ),
         });
     }
 
@@ -311,7 +316,8 @@ fn legacy_help_text() -> String {
         "  POST   /tabs/:id/keys          (tmux key tokens)",
         "web UI:",
         "  GET    /web/                   (xterm.js client with mirrored tabs)",
-        "  GET    /web/config             (shared HTTP/WebSocket port)",
+        "  GET    /web/config             (shared port, ASR availability)",
+        "  POST   /web/asr                (raw 16 kHz s16le mono PCM -> JSON text)",
         "  POST   /web/client             (connect/heartbeat/disconnect, one client at a time)",
         "  POST   /web/debug              (browser input event stream, appended to a log file)",
         "  GET    /web/debug/log          (?lines=N, default 400)",
@@ -361,6 +367,10 @@ pub(crate) fn start_api_server(addr: &str, cmd_tx: Sender<ApiCommand>) -> std::i
 fn build_router(cmd_tx: Sender<ApiCommand>) -> Router {
     Router::new()
         .route("/web/auth", post(web_auth))
+        .route(
+            "/web/asr",
+            post(crate::asr::recognize).layer(DefaultBodyLimit::max(1024 * 1024)),
+        )
         .route("/ws/tabs/{path}", get(crate::web_socket::ws_stream))
         .fallback(api_fallback)
         .layer(middleware::from_fn(auth_middleware))
@@ -471,6 +481,7 @@ fn cache_policy(path: &str, query: &str) -> &'static str {
             | "/web/input.js"
             | "/web/keyboard.js"
             | "/web/client.js"
+            | "/web/asr.js"
             | "/web/app.js"
             | "/web/style.css"
             | "/web/icons/icon.svg"

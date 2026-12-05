@@ -406,6 +406,18 @@ body.with-toolbar.with-screen-keyboard {
   gap: 5px;
 }
 
+.asr-mic { flex: 0 0 auto; }
+.asr-mic[data-state="recording"] { color: #ff7b72; border-color: #ff7b72; }
+.asr-mic[data-state="processing"] { color: var(--accent); }
+.asr-mic:disabled { opacity: 0.45; }
+.asr-warning {
+  flex: 0 0 auto;
+  color: #e3b341;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.asr-warning[hidden] { display: none; }
+
 #staged-input {
   width: 100%;
   min-width: 0;

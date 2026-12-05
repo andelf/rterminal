@@ -3,6 +3,7 @@
 mod api_keys;
 mod api_protocol;
 mod api_server;
+mod asr;
 mod auth;
 mod cli;
 mod color;

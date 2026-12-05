@@ -1,0 +1,339 @@
+"use strict";
+
+// Push-to-talk speech input for the staged quick-input field.
+//
+// The model runs in the rterminal backend; this file only captures 16 kHz mono
+// PCM and appends the recognised text to the staged field. Nothing is sent to
+// the PTY until the user submits that field, so speech shares the same edit,
+// retry and Enter semantics as typing or IME dictation.
+
+const ASR_HOTKEY_PRESETS = Object.freeze({
+  "meta-right": { code: "MetaRight", key: "Meta", modifierOnly: true, ctrl: false, alt: false, shift: false, meta: true, label: "Right Command" },
+  "control-right": { code: "ControlRight", key: "Control", modifierOnly: true, ctrl: true, alt: false, shift: false, meta: false, label: "Right Control" },
+  "alt-right": { code: "AltRight", key: "Alt", modifierOnly: true, ctrl: false, alt: true, shift: false, meta: false, label: "Right Option" },
+  "ctrl-alt-m": { code: "KeyM", key: "m", modifierOnly: false, ctrl: true, alt: true, shift: false, meta: false, label: "Ctrl+Alt+M" },
+  "ctrl-shift-m": { code: "KeyM", key: "m", modifierOnly: false, ctrl: true, alt: false, shift: true, meta: false, label: "Ctrl+Shift+M" }
+});
+
+const asrMicButton = document.getElementById("asr-mic");
+const asrWarning = document.getElementById("asr-warning");
+
+let asrEnabled = false;
+let asrPreset = ASR_HOTKEY_PRESETS["meta-right"];
+let asrHotkeyHeld = false;
+let asrSuppressed = false;
+let asrRecording = false;
+let asrSource = null;
+
+let asrStream = null;
+let asrContext = null;
+let asrProcessor = null;
+let asrSilent = null;
+let asrChunks = [];
+let asrBytes = 0;
+const ASR_MAX_BYTES = 1024 * 1024;
+
+function asrSavedHotkey() {
+  try {
+    return localStorage.getItem("rterminal.asrHotkey") || "";
+  } catch {
+    return "";
+  }
+}
+
+function initAsr(config) {
+  const requested = asrSavedHotkey() || (config && config.asr_hotkey) || "meta-right";
+  asrPreset = ASR_HOTKEY_PRESETS[requested] || ASR_HOTKEY_PRESETS["meta-right"];
+  asrEnabled = Boolean(config && config.asr);
+  asrMicButton.disabled = !asrEnabled;
+  asrWarning.hidden = asrEnabled;
+  if (!asrEnabled) {
+    asrWarning.textContent = "Speech input unavailable";
+    asrMicButton.title = "Speech recognition unavailable: SenseVoice model not found";
+  } else {
+    asrWarning.textContent = "";
+    asrMicButton.title = `Hold ${asrPreset.label} while the quick input has focus, or hold this button`;
+  }
+  asrSetButtonState("idle");
+}
+
+function asrSetButtonState(state) {
+  asrMicButton.dataset.state = state;
+  asrMicButton.setAttribute("aria-pressed", String(state === "recording"));
+}
+
+function asrPresetMatches(preset, event) {
+  if (event.code !== preset.code) return false;
+  return Boolean(event.ctrlKey) === preset.ctrl &&
+    Boolean(event.altKey) === preset.alt &&
+    Boolean(event.shiftKey) === preset.shift &&
+    Boolean(event.metaKey) === preset.meta;
+}
+
+// On macOS a modifier key's keyup often arrives with metaKey/ctrlKey/altKey
+// already false. Matching release by modifiers would leave push-to-talk stuck.
+function asrPresetReleaseMatches(preset, event) {
+  if (!preset.modifierOnly) return asrPresetMatches(preset, event);
+  return event.code === preset.code || event.key === preset.key;
+}
+
+function asrCanStartFromHotkey() {
+  return asrEnabled && webAuthorized && !state.clientBlocked &&
+    document.activeElement === stagedInput && !asrRecording;
+}
+
+function asrResample(input, inputRate) {
+  if (inputRate === 16000) return input;
+  const ratio = inputRate / 16000;
+  const outLength = Math.floor(input.length / ratio);
+  const out = new Float32Array(outLength);
+  for (let i = 0; i < outLength; i++) {
+    const pos = i * ratio;
+    const left = Math.floor(pos);
+    const right = Math.min(left + 1, input.length - 1);
+    const frac = pos - left;
+    out[i] = input[left] * (1 - frac) + input[right] * frac;
+  }
+  return out;
+}
+
+function asrAppendPcm(float32) {
+  const pcm = new Int16Array(float32.length);
+  for (let i = 0; i < float32.length; i++) {
+    const sample = Math.max(-1, Math.min(1, float32[i]));
+    pcm[i] = Math.round(sample < 0 ? sample * 32768 : sample * 32767);
+  }
+  asrChunks.push(pcm);
+  asrBytes += pcm.byteLength;
+  if (asrBytes > ASR_MAX_BYTES) {
+    asrCancel("too-long");
+    report(new Error("recording too long"));
+  }
+}
+
+function asrTeardownAudio() {
+  if (asrProcessor) {
+    asrProcessor.onaudioprocess = null;
+    try { asrProcessor.disconnect(); } catch {}
+  }
+  if (asrSilent) {
+    try { asrSilent.disconnect(); } catch {}
+  }
+  if (asrStream) {
+    for (const track of asrStream.getTracks()) track.stop();
+  }
+  if (asrContext && asrContext.state !== "closed") {
+    asrContext.close().catch(() => {});
+  }
+  asrProcessor = null;
+  asrSilent = null;
+  asrStream = null;
+  asrContext = null;
+}
+
+async function asrStart(source) {
+  if (!asrEnabled || asrRecording) return;
+  if (!webAuthorized || state.clientBlocked) return;
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    report(new Error("Microphone needs HTTPS or localhost"));
+    return;
+  }
+
+  asrRecording = true;
+  asrSource = source;
+  asrChunks = [];
+  asrBytes = 0;
+  asrSetButtonState("recording");
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        sampleRate: 16000,
+        sampleRateExact: false,
+        // Browser voice processing can smear consonants and make SenseVoice
+        // hallucinate repeated tokens. Feed the ASR model the raw microphone.
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      }
+    });
+    if (!asrRecording) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    let context;
+    try {
+      context = new AudioContextClass({ sampleRate: 16000 });
+    } catch {
+      context = new AudioContextClass();
+    }
+    const mediaSource = context.createMediaStreamSource(stream);
+    const processor = context.createScriptProcessor(4096, 1, 1);
+    const silent = context.createGain();
+    silent.gain.value = 0;
+
+    processor.onaudioprocess = (event) => {
+      if (!asrRecording) return;
+      const input = event.inputBuffer.getChannelData(0);
+      const rate = context.sampleRate || 16000;
+      asrAppendPcm(asrResample(input, rate));
+    };
+
+    mediaSource.connect(processor);
+    processor.connect(silent);
+    silent.connect(context.destination);
+    await context.resume();
+
+    asrStream = stream;
+    asrContext = context;
+    asrProcessor = processor;
+    asrSilent = silent;
+  } catch (error) {
+    asrCancel("error");
+    report(error);
+  }
+}
+
+function asrCancel(reason) {
+  if (!asrRecording) return;
+  const wasHotkey = asrSource === "hotkey";
+  asrRecording = false;
+  asrSource = null;
+  asrChunks = [];
+  asrBytes = 0;
+  if (wasHotkey) {
+    asrHotkeyHeld = false;
+    asrSuppressed = true;
+  }
+  asrTeardownAudio();
+  asrSetButtonState("idle");
+  if (reason === "error") report(new Error("Microphone unavailable"));
+}
+
+function asrAppendText(text) {
+  const recognised = String(text || "").trim();
+  if (!recognised) return;
+  let addition = recognised;
+  if (stagedInput.value && !/\s$/.test(stagedInput.value) && !/^\s/.test(addition)) {
+    addition = " " + addition;
+  }
+  stagedInput.value += addition;
+  stagedInput.focus();
+  stagedInput.setSelectionRange(stagedInput.value.length, stagedInput.value.length);
+}
+
+async function asrFinish() {
+  if (!asrRecording) return;
+  asrRecording = false;
+  const source = asrSource;
+  asrSource = null;
+  asrTeardownAudio();
+  if (source === "hotkey") asrHotkeyHeld = false;
+  if (asrSuppressed) {
+    asrSuppressed = false;
+    asrSetButtonState("idle");
+    return;
+  }
+  if (!asrBytes) {
+    asrSetButtonState("idle");
+    return;
+  }
+
+  const pcm = new Uint8Array(asrBytes);
+  let offset = 0;
+  for (const chunk of asrChunks) {
+    pcm.set(new Uint8Array(chunk.buffer), offset);
+    offset += chunk.byteLength;
+  }
+  asrChunks = [];
+
+  const seconds = asrBytes / 2 / 16000;
+  console.debug("[asr] captured", { seconds, bytes: asrBytes });
+  asrSetButtonState("processing");
+  try {
+    const result = await api("/web/asr?lang=auto&rate=16000&format=s16le", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: pcm
+    });
+    console.debug("[asr] result", result && result.text);
+    window.__rtermLastAsr = { seconds, bytes: asrBytes, text: result && result.text };
+    asrAppendText(result && result.text);
+    clearError();
+  } catch (error) {
+    report(error);
+  } finally {
+    asrSuppressed = false;
+    asrSetButtonState("idle");
+  }
+}
+
+asrMicButton.addEventListener("pointerdown", (event) => {
+  if (!asrEnabled || asrRecording) return;
+  if (event.button !== 0) return;
+  event.preventDefault();
+  try { asrMicButton.setPointerCapture(event.pointerId); } catch {}
+  stagedInput.focus();
+  asrStart("button");
+});
+
+asrMicButton.addEventListener("pointerup", (event) => {
+  if (asrSource !== "button") return;
+  event.preventDefault();
+  asrFinish();
+});
+
+asrMicButton.addEventListener("pointercancel", () => {
+  if (asrSource === "button") asrCancel("pointer");
+});
+
+asrMicButton.addEventListener("keydown", (event) => {
+  if (event.key !== " " && event.key !== "Enter") return;
+  if (asrRecording) return;
+  event.preventDefault();
+  stagedInput.focus();
+  asrStart("button");
+});
+
+asrMicButton.addEventListener("keyup", (event) => {
+  if (event.key !== " " && event.key !== "Enter") return;
+  if (asrSource !== "button") return;
+  event.preventDefault();
+  asrFinish();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!asrRecording || asrSource !== "hotkey" || !asrHotkeyHeld) return;
+  if (asrPresetMatches(asrPreset, event)) return;
+  // A Ctrl/Cmd chord on top of the PTT key must reach the terminal/editor.
+  asrCancel("interrupted");
+  asrSuppressed = true;
+}, true);
+
+document.addEventListener("keyup", (event) => {
+  if (!asrHotkeyHeld) return;
+  if (!asrPresetReleaseMatches(asrPreset, event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  asrHotkeyHeld = false;
+  if (asrSuppressed) {
+    asrSuppressed = false;
+    return;
+  }
+  asrFinish();
+}, true);
+
+document.addEventListener("keydown", (event) => {
+  if (!asrCanStartFromHotkey() || event.repeat) return;
+  if (!asrPresetMatches(asrPreset, event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  asrHotkeyHeld = true;
+  asrSuppressed = false;
+  asrStart("hotkey");
+}, true);
+
+window.addEventListener("blur", () => asrCancel("blur"));
