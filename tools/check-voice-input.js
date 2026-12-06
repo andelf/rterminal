@@ -130,6 +130,32 @@ async function main() {
   const panes = await evaluate(`document.querySelectorAll(".xterm-helper-textarea").length`);
   if (panes !== 1) throw new Error(`expected 1 terminal, got ${panes}`);
   await evaluate(`document.getElementById("auth-overlay").hidden = true`);
+  const floating = await evaluate(`(async () => {
+    await new Promise(requestAnimationFrame);
+    const panel = document.getElementById("asr-float");
+    const handle = document.getElementById("asr-drag");
+    const mic = document.getElementById("asr-mic");
+    const help = document.getElementById("help-overlay");
+    const before = panel.getBoundingClientRect();
+    handle.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 12, button: 0, clientX: before.left, clientY: before.top, bubbles: true }));
+    handle.dispatchEvent(new PointerEvent("pointermove", { pointerId: 12, clientX: -1000, clientY: -1000, bubbles: true }));
+    handle.dispatchEvent(new PointerEvent("pointerup", { pointerId: 12, bubbles: true }));
+    const edge = panel.getBoundingClientRect();
+    const stored = localStorage.getItem("rterminal.asrPosition.v1");
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    const moved = panel.getBoundingClientRect();
+    help.hidden = false;
+    await Promise.resolve();
+    const modalBlocked = panel.inert;
+    help.hidden = true;
+    await Promise.resolve();
+    return { edge: { left: edge.left, top: edge.top }, moved: moved.left - edge.left,
+      stored: Boolean(stored), idle: mic.dataset.state, modalBlocked, restored: !panel.inert };
+  })()`);
+  if (floating.edge.left < 0 || floating.edge.top < 0 || floating.moved !== 10 ||
+      !floating.stored || floating.idle !== "idle" || !floating.modalBlocked || !floating.restored) {
+    throw new Error(`floating voice control: ${JSON.stringify(floating)}`);
+  }
   await evaluate(`document.querySelector(".xterm-helper-textarea").focus()`);
 
   // Dictation replaces the whole field on each settle (select-all + insert),

@@ -404,6 +404,30 @@ body.with-toolbar.with-screen-keyboard {
   gap: 5px;
 }
 
+.asr-float {
+  position: fixed;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #0008;
+  visibility: hidden;
+}
+.asr-float.ready { visibility: visible; }
+.asr-float button { width: 44px; height: 44px; flex: 0 0 44px; }
+#asr-drag {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  cursor: grab;
+  touch-action: none;
+}
+#asr-drag:active { cursor: grabbing; }
+.asr-float button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .asr-mic { flex: 0 0 auto; }
 .asr-mic[data-state="requesting"] { color: #e3b341; border-color: #e3b341; }
 .asr-mic[data-state="recording"] { color: #56d364; border-color: #56d364; }

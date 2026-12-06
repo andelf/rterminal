@@ -17,6 +17,126 @@ const ASR_HOTKEY_PRESETS = Object.freeze({
 
 const asrMicButton = document.getElementById("asr-mic");
 const asrWarning = document.getElementById("asr-warning");
+const asrFloat = document.getElementById("asr-float");
+const asrDrag = document.getElementById("asr-drag");
+const asrStateText = document.getElementById("asr-state");
+const ASR_POSITION_KEY = "rterminal.asrPosition.v1";
+let asrDragSession = null;
+let asrPosition = null;
+let asrPositionFrame = 0;
+
+function asrBounds() {
+  const viewport = window.visualViewport;
+  const x = viewport ? viewport.offsetLeft : 0;
+  const y = viewport ? viewport.offsetTop : 0;
+  const width = viewport ? viewport.width : window.innerWidth;
+  const height = viewport ? viewport.height : window.innerHeight;
+  const rect = asrFloat.getBoundingClientRect();
+  const marginX = width >= rect.width + 16 ? 8 : 0;
+  const marginY = height >= rect.height + 16 ? 8 : 0;
+  return {
+    left: x + marginX, top: y + marginY,
+    right: Math.max(x + marginX, x + width - rect.width - marginX),
+    bottom: Math.max(y + marginY, y + height - rect.height - marginY)
+  };
+}
+
+function asrPlace(x, y) {
+  const bounds = asrBounds();
+  x = Math.max(bounds.left, Math.min(bounds.right, x));
+  y = Math.max(bounds.top, Math.min(bounds.bottom, y));
+  asrFloat.style.left = `${x}px`;
+  asrFloat.style.top = `${y}px`;
+  asrFloat.classList.add("ready");
+}
+
+function asrSavePosition() {
+  const bounds = asrBounds();
+  const x = parseFloat(asrFloat.style.left);
+  const y = parseFloat(asrFloat.style.top);
+  asrPosition = {
+    version: 1,
+    x: bounds.right > bounds.left ? (x - bounds.left) / (bounds.right - bounds.left) : 0,
+    y: bounds.bottom > bounds.top ? (y - bounds.top) / (bounds.bottom - bounds.top) : 0
+  };
+  try { localStorage.setItem(ASR_POSITION_KEY, JSON.stringify(asrPosition)); } catch {}
+}
+
+try {
+  const saved = JSON.parse(localStorage.getItem(ASR_POSITION_KEY));
+  if (saved && saved.version === 1 && Number.isFinite(saved.x) && Number.isFinite(saved.y) &&
+      saved.x >= 0 && saved.x <= 1 && saved.y >= 0 && saved.y <= 1) asrPosition = saved;
+} catch {}
+
+function asrLayoutPosition() {
+  const bounds = asrBounds();
+  if (asrPosition) {
+    asrPlace(bounds.left + asrPosition.x * (bounds.right - bounds.left),
+      bounds.top + asrPosition.y * (bounds.bottom - bounds.top));
+  } else {
+    const anchor = stagedInput.getBoundingClientRect();
+    asrPlace(anchor.left - asrFloat.offsetWidth - 5, anchor.top + (anchor.height - asrFloat.offsetHeight) / 2);
+  }
+}
+
+function asrSchedulePosition() {
+  if (asrPositionFrame) return;
+  asrPositionFrame = requestAnimationFrame(() => {
+    asrPositionFrame = 0;
+    if (asrDragSession) {
+      asrPlace(parseFloat(asrFloat.style.left), parseFloat(asrFloat.style.top));
+    } else asrLayoutPosition();
+  });
+}
+
+asrDrag.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || asrDragSession || asrBusy()) return;
+  event.preventDefault();
+  asrDragSession = { id: event.pointerId, x: event.clientX, y: event.clientY,
+    left: parseFloat(asrFloat.style.left), top: parseFloat(asrFloat.style.top) };
+  try { asrDrag.setPointerCapture(event.pointerId); } catch {}
+});
+asrDrag.addEventListener("pointermove", (event) => {
+  if (!asrDragSession || event.pointerId !== asrDragSession.id) return;
+  asrPlace(asrDragSession.left + event.clientX - asrDragSession.x,
+    asrDragSession.top + event.clientY - asrDragSession.y);
+});
+function asrEndDrag(event) {
+  if (!asrDragSession || (event && event.pointerId !== asrDragSession.id)) return;
+  const id = asrDragSession.id;
+  asrDragSession = null;
+  try { if (asrDrag.hasPointerCapture(id)) asrDrag.releasePointerCapture(id); } catch {}
+  asrSavePosition();
+}
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) asrDrag.addEventListener(type, asrEndDrag);
+asrDrag.addEventListener("keydown", (event) => {
+  const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const direction = directions[event.key];
+  if (!direction || asrBusy() || asrDragSession) return;
+  event.preventDefault();
+  const step = event.shiftKey ? 1 : 10;
+  asrPlace(parseFloat(asrFloat.style.left) + direction[0] * step,
+    parseFloat(asrFloat.style.top) + direction[1] * step);
+  asrSavePosition();
+});
+window.addEventListener("resize", asrSchedulePosition);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", asrSchedulePosition);
+  window.visualViewport.addEventListener("scroll", asrSchedulePosition);
+}
+window.addEventListener("blur", () => asrEndDrag());
+document.addEventListener("visibilitychange", () => { if (document.hidden) asrEndDrag(); });
+if (window.ResizeObserver) new ResizeObserver(asrSchedulePosition).observe(asrFloat);
+function asrSyncModal() {
+  const blocked = !authOverlay.hidden || !helpOverlay.hidden;
+  asrFloat.inert = blocked;
+  if (blocked) asrEndDrag();
+}
+const asrModalObserver = new MutationObserver(asrSyncModal);
+asrModalObserver.observe(authOverlay, { attributes: true, attributeFilter: ["hidden"] });
+asrModalObserver.observe(helpOverlay, { attributes: true, attributeFilter: ["hidden"] });
+asrSyncModal();
+asrSchedulePosition();
 
 let asrEnabled = false;
 let asrPreset = ASR_HOTKEY_PRESETS["meta-right"];
@@ -114,6 +234,7 @@ function initAsr(config) {
 function asrSetButtonState(state) {
   asrMicButton.dataset.state = state;
   asrMicButton.setAttribute("aria-pressed", String(state === "recording"));
+  asrStateText.textContent = ({ idle: "", requesting: "Waiting for microphone permission", recording: "Recording", processing: "Recognising speech" })[state] || "";
   if (state !== "recording") {
     asrLevel = 0;
     asrMicButton.style.removeProperty("--asr-level");
@@ -146,7 +267,7 @@ function asrPresetReleaseMatches(preset, event) {
 
 function asrCanStartFromHotkey() {
   return asrEnabled && webAuthorized && !state.clientBlocked &&
-    asrHotkeyTargetAllowed() && !asrBusy();
+    asrHotkeyTargetAllowed() && !asrBusy() && !asrDragSession;
 }
 
 function asrResample(input, inputRate) {
@@ -377,7 +498,7 @@ async function asrFinish() {
 }
 
 asrMicButton.addEventListener("pointerdown", (event) => {
-  if (!asrEnabled || asrBusy()) return;
+  if (!asrEnabled || asrBusy() || asrDragSession) return;
   if (event.button !== 0) return;
   event.preventDefault();
   try { asrMicButton.setPointerCapture(event.pointerId); } catch {}
@@ -400,7 +521,7 @@ asrMicButton.addEventListener("pointercancel", () => {
 
 asrMicButton.addEventListener("keydown", (event) => {
   if (event.key !== " " && event.key !== "Enter") return;
-  if (asrBusy()) return;
+  if (asrBusy() || asrDragSession) return;
   event.preventDefault();
   stagedInput.focus();
   asrStart("button");
