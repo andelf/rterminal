@@ -317,11 +317,12 @@ https://<host>:8443/web/config
 应看到：
 
 ```json
-{"ws_port":7878,"asr":true,"asr_hotkey":"meta-right"}
+{"ws_port":7878,"asr":true,"asr_supported":true,"asr_hotkey":"meta-right"}
 ```
 
 如果 `asr:false`：
 
+- Windows 构建始终是 `false`：该功能在 Windows 上被条件编译排除；`asr_supported` 也为 `false`，客户端隐藏语音控件
 - 检查模型目录
 - 检查 `model.int8.onnx` / `tokens.txt`
 - 检查是否用了 `--no-default-features` 构建

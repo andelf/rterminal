@@ -415,6 +415,7 @@ body.with-toolbar.with-screen-keyboard {
   box-shadow: 0 2px 8px #0008;
   visibility: hidden;
 }
+.asr-float[hidden] { display: none; }
 .asr-float.ready { visibility: visible; }
 .asr-float button { width: 44px; height: 44px; flex: 0 0 44px; }
 #asr-drag {

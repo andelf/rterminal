@@ -17,11 +17,18 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros"] }
-sherpa-rs = { version = "0.6", default-features = false, features = ["static", "sys"], optional = true }
 
 [features]
 default = ["asr"]
 asr = ["dep:sherpa-rs"]
+
+# Speech recognition needs sherpa-onnx, whose CMake build shells out to `wmic`
+# for an informational string. `wmic` is gone from Windows Server 2025, so the
+# configure step aborts before anything compiles. Keeping the dependency
+# non-Windows leaves `default = ["asr"]` intact elsewhere: on Windows the
+# feature simply resolves to no dependency and `asr::enabled()` reports false.
+[target.'cfg(not(windows))'.dependencies]
+sherpa-rs = { version = "0.6", default-features = false, features = ["static", "sys"], optional = true }
 
 # The Objective-C bridge in src/macos_ax.rs is the only consumer of these.
 # Keeping them unconditional used to pull core-foundation/core-graphics into

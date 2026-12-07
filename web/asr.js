@@ -204,11 +204,14 @@ async function asrQueryPermission() {
 }
 
 function initAsr(config) {
+  const supported = !config || config.asr_supported !== false;
+  asrFloat.hidden = !supported;
+  if (supported) asrSchedulePosition();
   const requested = asrSavedHotkey() || (config && config.asr_hotkey) || "meta-right";
   asrPreset = ASR_HOTKEY_PRESETS[requested] || ASR_HOTKEY_PRESETS["meta-right"];
   asrEnabled = Boolean(config && config.asr);
   asrMicButton.disabled = !asrEnabled;
-  asrWarning.hidden = asrEnabled;
+  asrWarning.hidden = !supported || asrEnabled;
   if (!asrEnabled) {
     asrWarning.textContent = "Speech input unavailable";
     asrMicButton.title = "Speech recognition unavailable: SenseVoice model not found";

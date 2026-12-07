@@ -49,9 +49,10 @@ fn parse_request_with_client(
             status: 200,
             content_type: "application/json; charset=utf-8",
             body: format!(
-                "{{\"ws_port\":{},\"asr\":{},\"asr_hotkey\":\"{}\"}}",
+                "{{\"ws_port\":{},\"asr\":{},\"asr_supported\":{},\"asr_hotkey\":\"{}\"}}",
                 WS_PORT.get().copied().unwrap_or(7878),
                 crate::asr::enabled(),
+                cfg!(all(feature = "asr", not(windows))),
                 crate::asr::DEFAULT_HOTKEY_ID
             ),
         });

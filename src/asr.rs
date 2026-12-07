@@ -8,6 +8,10 @@
 //! SenseVoice model files are missing, [`enabled`] just returns false. The web
 //! client reads that from `/web/config` and disables its mic button. No download
 //! is attempted and no startup warning is printed.
+//!
+//! `sherpa-rs` is a non-Windows dependency, so on Windows the `asr` feature is
+//! enabled but resolves to nothing and every path below falls back to the
+//! "not available" implementation.
 
 use axum::body::Body;
 use axum::extract::Query;
@@ -18,23 +22,23 @@ use axum::response::Response;
 /// locally; keeping the default here leaves room for other presets later.
 pub(crate) const DEFAULT_HOTKEY_ID: &str = "meta-right";
 
-#[cfg(feature = "asr")]
+#[cfg(all(feature = "asr", not(windows)))]
 const SENSEVOICE_MODEL_DIR: &str = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17";
-#[cfg(feature = "asr")]
+#[cfg(all(feature = "asr", not(windows)))]
 const MAX_AUDIO_BYTES: usize = 1024 * 1024; // ~32 s of 16 kHz s16le mono.
 
-#[cfg(not(feature = "asr"))]
+#[cfg(not(all(feature = "asr", not(windows))))]
 pub(crate) fn enabled() -> bool {
     false
 }
 
-#[cfg(feature = "asr")]
+#[cfg(all(feature = "asr", not(windows)))]
 pub(crate) fn enabled() -> bool {
     let dir = model_dir();
     dir.join("model.int8.onnx").is_file() && dir.join("tokens.txt").is_file()
 }
 
-#[cfg(feature = "asr")]
+#[cfg(all(feature = "asr", not(windows)))]
 fn model_dir() -> std::path::PathBuf {
     if let Some(dir) = std::env::var_os("RTERMINAL_ASR_MODEL_DIR") {
         return std::path::PathBuf::from(dir);
@@ -47,7 +51,7 @@ fn model_dir() -> std::path::PathBuf {
 }
 
 #[derive(Debug, serde::Deserialize)]
-#[cfg_attr(not(feature = "asr"), allow(dead_code))]
+#[cfg_attr(not(all(feature = "asr", not(windows))), allow(dead_code))]
 pub(crate) struct AsrQuery {
     #[serde(default = "default_lang")]
     lang: String,
@@ -81,7 +85,7 @@ fn json_response(status: StatusCode, value: serde_json::Value) -> Response {
         })
 }
 
-#[cfg(not(feature = "asr"))]
+#[cfg(not(all(feature = "asr", not(windows))))]
 pub(crate) async fn recognize(
     Query(_query): Query<AsrQuery>,
     _body: axum::body::Bytes,
@@ -92,7 +96,7 @@ pub(crate) async fn recognize(
     )
 }
 
-#[cfg(feature = "asr")]
+#[cfg(all(feature = "asr", not(windows)))]
 mod imp {
     use super::*;
     use sherpa_rs::sense_voice::{SenseVoiceConfig, SenseVoiceRecognizer};
@@ -206,5 +210,5 @@ mod imp {
     }
 }
 
-#[cfg(feature = "asr")]
+#[cfg(all(feature = "asr", not(windows)))]
 pub(crate) use imp::recognize;

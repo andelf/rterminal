@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/web/icons/apple-touch-icon.png?v=1">
   <link rel="manifest" href="/web/manifest.webmanifest">
   <link rel="stylesheet" href="/web/vendor/xterm.min.css?v=5.5.0">
-  <link rel="stylesheet" href="/web/style.css?v=20261206-1">
+  <link rel="stylesheet" href="/web/style.css?v=20261206-2">
 </head>
 <body>
   <!-- Lucide Icons (ISC): web/vendor/lucide-LICENSE -->
@@ -90,9 +90,9 @@
     </form>
   </footer>
 
-  <div id="asr-float" class="asr-float" aria-label="Speech input controls">
-    <button id="asr-drag" type="button" aria-label="Move speech input control" title="Drag to move; use arrow keys to move with keyboard">⠿</button>
+  <div id="asr-float" class="asr-float" aria-label="Speech input controls" hidden>
     <button id="asr-mic" class="icon-btn asr-mic" type="button" aria-label="Hold to dictate into quick input" aria-pressed="false" title="Speech recognition unavailable: SenseVoice model not found" disabled><svg class="ui-icon asr-mic-icon" aria-hidden="true"><use href="#i-mic"/></svg><span class="asr-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+    <button id="asr-drag" type="button" aria-label="Move speech input control" title="Drag to move; use arrow keys to move with keyboard">⠿</button>
     <span id="asr-state" class="sr-only" role="status" aria-live="polite"></span>
   </div>
 
@@ -129,7 +129,7 @@
   <script src="/web/input.js?v=20261205-5"></script>
   <script src="/web/keyboard.js?v=20261205-1"></script>
   <script src="/web/client.js?v=20261205-1"></script>
-  <script src="/web/asr.js?v=20261206-1"></script>
+  <script src="/web/asr.js?v=20261206-2"></script>
   <script src="/web/app.js?v=20261204-1"></script>
 </body>
 </html>
